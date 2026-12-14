@@ -3,6 +3,13 @@ import { sql } from "@/lib/db";
 import { consumeRateLimit, hashPassword, newUserId, newVerificationCode, normalizeEmail, requestIp, storeVerification } from "@/lib/auth";
 import { sendVerificationEmail } from "@/lib/email";
 
+function postgresErrorCode(error: unknown) {
+  if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") {
+    return error.code;
+  }
+  return undefined;
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -66,7 +73,20 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ ok: true, email, message: "If this email can be registered, a verification code has been sent." }, { status: 202 });
-  } catch {
+  } catch (error) {
+    const code = postgresErrorCode(error);
+    const message = error instanceof Error ? error.message : "";
+    console.error("PaySplit registration failed", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      code,
+    });
+
+    if (code === "42P01") {
+      return NextResponse.json({ error: "The authentication database is not initialized. Run pnpm db:migrate:auth." }, { status: 503 });
+    }
+    if (message.includes("AUTH_SECRET")) {
+      return NextResponse.json({ error: "Authentication server configuration is incomplete." }, { status: 503 });
+    }
     return NextResponse.json({ error: "We could not create your account right now." }, { status: 500 });
   }
 }
