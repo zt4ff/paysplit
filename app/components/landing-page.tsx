@@ -239,8 +239,8 @@ export default function LandingPage() {
 
       {step && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 px-4 py-6 backdrop-blur-[5px]" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeModal(); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="auth-title" className="relative max-h-[calc(100svh-3rem)] w-full max-w-[468px] overflow-y-auto rounded-[14px] bg-white px-6 pb-6 pt-7 text-[#121820] shadow-[0_24px_80px_rgba(0,0,0,.35)] sm:px-8">
-            <button type="button" onClick={closeModal} disabled={busy} aria-label="Close" className="absolute right-4 top-3.5 flex h-7 w-7 items-center justify-center rounded-full text-lg text-[#66717d] transition-colors hover:bg-[#f1f4f6] hover:text-[#1a2733] disabled:opacity-40"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5"><path d="m3 3 10 10M13 3 3 13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg></button>
+          <section role="dialog" aria-modal="true" aria-labelledby="auth-title" className={`relative max-h-[calc(100svh-3rem)] w-full overflow-y-auto rounded-[14px] bg-white text-[#121820] shadow-[0_24px_80px_rgba(0,0,0,.35)] ${step === "success" ? "max-w-[803px]" : "max-w-[468px] px-6 pb-6 pt-7 sm:px-8"}`}>
+            {step !== "success" && <button type="button" onClick={closeModal} disabled={busy} aria-label="Close" className="absolute right-4 top-3.5 flex h-7 w-7 items-center justify-center rounded-full text-lg text-[#66717d] transition-colors hover:bg-[#f1f4f6] hover:text-[#1a2733] disabled:opacity-40"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5"><path d="m3 3 10 10M13 3 3 13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg></button>}
 
             {step === "login" && (
               <>
@@ -312,12 +312,43 @@ export default function LandingPage() {
             )}
 
             {step === "success" && (
-              <div className="py-3 text-center">
-                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#e8f7ef] text-2xl text-[#29995d]">{"\u2713"}</div>
-                <h2 id="auth-title" className="text-xl font-medium">You're all set{firstName ? `, ${firstName}` : ""}!</h2>
-                <p className="mt-2 text-sm text-[#687581]">Your PaySplit account is ready.</p>
-                <button type="button" onClick={closeModal} className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#33A7F5] text-sm font-medium text-white transition-colors hover:bg-[#1999e9]">Continue</button>
-              </div>
+              <>
+                <div className="relative flex h-[clamp(180px,33.2vw,267px)] items-center justify-center overflow-hidden bg-[repeating-conic-gradient(from_0deg_at_50%_50%,#ffffff_0deg_18deg,#f7f8fa_18deg_36deg)]">
+                  <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.98)_0%,rgba(255,255,255,0.78)_28%,transparent_70%)]" />
+                  <div className="relative flex h-[clamp(76px,17.8vw,143px)] w-[clamp(76px,17.8vw,143px)] items-center justify-center rounded-full bg-gradient-to-b from-[#0b1a27] via-[#145b80] to-[#31a9f4] shadow-[0_12px_30px_rgba(20,112,161,0.2)]">
+                    <svg aria-hidden="true" viewBox="0 0 72 72" className="h-[55%] w-[55%] fill-none"><path d="m15 37 13 13L57 20" stroke="white" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </div>
+                </div>
+
+                <div className="px-4 py-5 text-center sm:px-6 sm:py-6">
+                  <h2 id="auth-title" className="text-lg font-medium text-[#111827] sm:text-2xl">Welcome to PaySplit, {firstName || user?.firstName || "there"}</h2>
+                  <p className="mx-auto mt-1.5 max-w-[610px] text-xs leading-relaxed text-[#526071] sm:text-sm">Your account and security credentials are confirmed. Let's personalise your profile and set up your salary partitions in under 3 minutes.</p>
+
+                  <div className="mt-4 grid gap-3 text-left sm:grid-cols-2 sm:gap-4">
+                    <div className="rounded-2xl border border-[#e3e6ea] px-4 py-3.5 sm:px-5 sm:py-4">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f3f5] px-3 py-1 text-[11px] text-[#a0a5ad]">
+                        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3 fill-current"><path d="m8 1 1.8 4 4.2.4-3.2 2.8.9 4.2L8 10.2l-3.7 2.2.9-4.2L2 5.4 6.2 5z" /></svg>
+                        Step 1
+                      </span>
+                      <h3 className="mt-2.5 text-sm font-semibold text-[#171a1f] sm:text-base">Profile &amp; Identity Verification</h3>
+                      <p className="mt-1 text-xs text-[#7c838c]">Biometric liveness</p>
+                    </div>
+                    <div className="rounded-2xl border border-[#e3e6ea] px-4 py-3.5 sm:px-5 sm:py-4">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f3f5] px-3 py-1 text-[11px] text-[#a0a5ad]">
+                        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3 fill-current"><path d="m8 1 1.8 4 4.2.4-3.2 2.8.9 4.2L8 10.2l-3.7 2.2.9-4.2L2 5.4 6.2 5z" /></svg>
+                        Step 2
+                      </span>
+                      <h3 className="mt-2.5 text-sm font-semibold text-[#171a1f] sm:text-base">Setup Checklist</h3>
+                      <p className="mt-1 text-xs text-[#7c838c]">Income, vaults &amp; rules</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 border-t border-[#edf0f2] p-4 sm:grid-cols-2 sm:p-6">
+                  <button type="button" onClick={closeModal} className="inline-flex h-11 items-center justify-center rounded-lg border border-[#d9dee4] bg-white px-5 text-sm text-[#526071] transition-colors hover:bg-[#f8fafb] sm:h-[60px]">Go to Dashboard</button>
+                  <button type="button" onClick={closeModal} className="inline-flex h-11 items-center justify-center rounded-lg bg-[#33a7f5] px-5 text-sm text-white transition-colors hover:bg-[#1999e9] sm:h-[60px]">Continue to KYC</button>
+                </div>
+              </>
             )}
           </section>
         </div>
