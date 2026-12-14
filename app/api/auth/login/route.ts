@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { consumeRateLimit, issueSession, normalizeEmail, requestIp, setSessionCookie, verifyPassword } from "@/lib/auth";
 
-export const runtime = "nodejs";
-
 export async function POST(request: Request) {
   try {
     const body = await request.json();

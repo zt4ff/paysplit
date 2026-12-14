@@ -3,8 +3,6 @@ import { sql } from "@/lib/db";
 import { consumeRateLimit, hashPassword, newUserId, newVerificationCode, normalizeEmail, requestIp, storeVerification } from "@/lib/auth";
 import { sendVerificationEmail } from "@/lib/email";
 
-export const runtime = "nodejs";
-
 export async function POST(request: Request) {
   try {
     const body = await request.json();

@@ -3,8 +3,6 @@ import { cookies } from "next/headers";
 import { clearSessionCookie, digest, SESSION_COOKIE } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
-export const runtime = "nodejs";
-
 export async function POST() {
   try {
     const jar = await cookies();
