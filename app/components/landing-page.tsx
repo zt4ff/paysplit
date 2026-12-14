@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ClipboardEvent, type KeyboardEvent } from "react";
 
 type Step = "login" | "register" | "verify" | "success";
@@ -40,6 +41,7 @@ function StoreBadge({ children, name, onClick }: { children: React.ReactNode; na
 }
 
 export default function LandingPage() {
+  const router = useRouter();
   const [step, setStep] = useState<Step | null>(null);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
@@ -346,7 +348,7 @@ export default function LandingPage() {
 
                 <div className="grid gap-3 border-t border-[#edf0f2] p-4 sm:grid-cols-2 sm:p-6">
                   <button type="button" onClick={closeModal} className="inline-flex h-11 items-center justify-center rounded-lg border border-[#d9dee4] bg-white px-5 text-sm text-[#526071] transition-colors hover:bg-[#f8fafb] sm:h-[60px]">Go to Dashboard</button>
-                  <button type="button" onClick={closeModal} className="inline-flex h-11 items-center justify-center rounded-lg bg-[#33a7f5] px-5 text-sm text-white transition-colors hover:bg-[#1999e9] sm:h-[60px]">Continue to KYC</button>
+                  <button type="button" onClick={() => { closeModal(); router.push("/kyc"); }} className="inline-flex h-11 items-center justify-center rounded-lg bg-[#33a7f5] px-5 text-sm text-white transition-colors hover:bg-[#1999e9] sm:h-[60px]">Continue to KYC</button>
                 </div>
               </>
             )}

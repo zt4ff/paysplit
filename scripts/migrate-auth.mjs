@@ -1,19 +1,25 @@
 import postgres from "postgres";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is required in .env");
 }
 
-const migration = await readFile(new URL("../db/migrations/001_auth.sql", import.meta.url), "utf8");
-const statements = migration.split(";").map((statement) => statement.trim()).filter(Boolean);
+const migrationsUrl = new URL("../db/migrations/", import.meta.url);
+const migrations = (await readdir(migrationsUrl)).filter((name) => name.endsWith(".sql")).sort();
 const sql = postgres(process.env.DATABASE_URL, { max: 1, connect_timeout: 10 });
 
 try {
-  for (const statement of statements) {
-    await sql.unsafe(statement);
+  for (const file of migrations) {
+    const migration = await readFile(new URL(file, migrationsUrl), "utf8");
+    const statements = migration.split(";").map((statement) => statement.trim()).filter(Boolean);
+    await sql.begin(async (transaction) => {
+      for (const statement of statements) {
+        await transaction.unsafe(statement);
+      }
+    });
   }
-  console.log("PaySplit auth tables are ready.");
+  console.log(`Applied ${migrations.length} PaySplit database migrations.`);
 } finally {
   await sql.end();
 }

@@ -6,8 +6,8 @@ After installing dependencies, apply the idempotent auth schema and start the ap
 
 ```powershell
 pnpm install
-pnpm db:migrate:auth
+pnpm db:migrate
 pnpm dev
 ```
 
-The migration creates the user, email verification, session, and rate limit tables. Verification codes expire after 10 minutes, and successful registration or verification starts a secure HTTP-only session.
+The migrations create the user, email verification, session, rate limit, and KYC onboarding tables. Verification codes expire after 10 minutes, and successful registration or verification starts a secure HTTP-only session.
