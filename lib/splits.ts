@@ -1,4 +1,5 @@
 import type { Sql, TransactionSql } from "postgres";
+import { naira, notify, notifySplitFinished } from "./notifications.ts";
 import { decryptAccountNumber } from "./field-crypto.ts";
 import { HepaidError, type HepaidTransfer } from "./hepaid.ts";
 import { postLedgerTransaction, systemLedgerAccountId } from "./ledger.ts";
@@ -103,17 +104,18 @@ export async function createSplitRun(sql: Sql, userId: string, payInId: string, 
         UPDATE split_run_items SET ledger_transaction_id = ${posted.id}, transfer_reference = ${toWallet ? null : `ps-${item.id}`} WHERE id = ${item.id}
       `;
     }
+    await notifySplitFinished(transaction, run.id);
     return { status: "created", runId: run.id };
   });
 }
 
-type PendingItem = { id: string; user_id: string; amount_kobo: string; transfer_reference: string; fee_kobo: string; fee_posted: boolean; status: string };
+type PendingItem = { id: string; run_id: string; rule_name: string; user_id: string; amount_kobo: string; transfer_reference: string; fee_kobo: string; fee_posted: boolean; status: string };
 
 /** Puts back what was set aside for a transfer that will not happen, exactly once, and closes the item. */
 async function settleItem(sql: Sql, reference: string, next: "completed" | "failed" | "reversed", reason: string | null, fee?: bigint) {
   await sql.begin(async (transaction) => {
     const [item] = await transaction<PendingItem[]>`
-      SELECT id, user_id, amount_kobo, transfer_reference, fee_kobo, fee_posted, status FROM split_run_items WHERE transfer_reference = ${reference} FOR UPDATE
+      SELECT id, run_id, rule_name, user_id, amount_kobo, transfer_reference, fee_kobo, fee_posted, status FROM split_run_items WHERE transfer_reference = ${reference} FOR UPDATE
     `;
     // A bank may send back a transfer it first confirmed; nothing else changes a closed item.
     if (!item || !(item.status === "pending" || (item.status === "completed" && next === "reversed"))) return;
@@ -145,6 +147,14 @@ async function settleItem(sql: Sql, reference: string, next: "completed" | "fail
     await transaction`
       UPDATE split_run_items SET status = ${next}, reason = ${reason}, fee_kobo = ${feeKobo.toString()}::bigint, fee_posted = ${feePosted}, updated_at = NOW() WHERE id = ${item.id}
     `;
+    if (next !== "completed") {
+      await notify(transaction, {
+        userId: item.user_id, kind: next === "failed" ? "transfer_failed" : "transfer_returned", dedupeKey: `item:${item.id}:${next}`,
+        title: next === "failed" ? `Transfer for "${item.rule_name}" failed` : `Transfer for "${item.rule_name}" was returned`,
+        body: `${naira(item.amount_kobo)} is back in your salary account. ${reason ?? ""}`.trim(),
+      });
+    }
+    await notifySplitFinished(transaction, item.run_id);
   });
 }
 

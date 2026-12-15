@@ -1,6 +1,8 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { createTransfer, createWallet, getTransfer, listWalletMovements, resolveBankAccount, type HepaidBankAccount, type HepaidWallet } from "@/lib/hepaid";
+import { sendEmail } from "@/lib/email";
+import { deliverEmails } from "@/lib/notifications";
 import { recordTopUps } from "@/lib/pay-ins";
 import { applyTransfer, runSplits } from "@/lib/splits";
 
@@ -68,12 +70,19 @@ export async function syncPayIns(userId: string) {
   return recorded;
 }
 
+/** Email is best effort: a mail outage must never fail a split. Unsent emails stay queued for the next pass. */
+export async function sendNotificationEmails(userId: string) {
+  const baseUrl = process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
+  await deliverEmails(sql, sendEmail, baseUrl, userId).catch(() => undefined);
+}
+
 const provider = { resolveBankAccount, createTransfer, getTransfer };
 
 /** Catches up on pay-ins, splits any that have not been split, and moves bank transfers along. */
 export async function syncAndSplit(userId: string, trigger: "pay_in" | "manual") {
   const recorded = await syncPayIns(userId);
   const outcomes = await runSplits(sql, provider, userId, trigger);
+  await sendNotificationEmails(userId);
   return { recorded, outcomes };
 }
 
@@ -84,6 +93,8 @@ export async function syncAndSplitForWallet(providerReference: string) {
 
 /** A transfer webhook is only a prompt: the status is read back from HePaid before anything changes. */
 export async function refreshTransfer(reference: string) {
-  const [item] = await sql`SELECT 1 FROM split_run_items WHERE transfer_reference = ${reference}`;
-  if (item) await applyTransfer(sql, await getTransfer(reference));
+  const [item] = await sql<{ user_id: string }[]>`SELECT user_id FROM split_run_items WHERE transfer_reference = ${reference}`;
+  if (!item) return;
+  await applyTransfer(sql, await getTransfer(reference));
+  await sendNotificationEmails(item.user_id);
 }

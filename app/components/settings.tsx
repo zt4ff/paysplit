@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { DestinationPage, Field, api, fieldClass, formatDate } from "@/app/components/destination-ui";
 
-type Profile = { firstName: string; lastName: string; email: string; memberSince: string; countryCode: string | null; phone: string | null; kycStatus: "completed" | "failed" | "incomplete"; activeSessions: number };
+type Profile = { firstName: string; lastName: string; email: string; memberSince: string; countryCode: string | null; phone: string | null; kycStatus: "completed" | "failed" | "incomplete"; activeSessions: number; emailNotifications: boolean };
 type Account = { accountName: string; bankAccounts: { bankName: string; accountNumber: string }[] } | null;
 
 function Card({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
@@ -36,6 +36,7 @@ export default function Settings() {
   const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const [passwordState, setPasswordState] = useState({ busy: false, error: "", done: "" });
   const [copied, setCopied] = useState("");
+  const [emailState, setEmailState] = useState({ busy: false, error: "" });
   const [leaving, setLeaving] = useState(false);
 
   const [attempt, setAttempt] = useState(0);
@@ -81,6 +82,17 @@ export default function Settings() {
       setPasswordState({ busy: false, error: "", done: signedOutSessions > 0 ? `Password changed. ${signedOutSessions} other ${signedOutSessions === 1 ? "device was" : "devices were"} signed out.` : "Password changed." });
     } catch (cause) {
       setPasswordState({ busy: false, error: cause instanceof Error ? cause.message : "We could not change your password.", done: "" });
+    }
+  }
+
+  async function setEmails(emailNotifications: boolean) {
+    setEmailState({ busy: true, error: "" });
+    try {
+      const saved = await api<{ emailNotifications: boolean }>("/api/notifications/preferences", "PATCH", { emailNotifications });
+      setProfile((current) => current && { ...current, ...saved });
+      setEmailState({ busy: false, error: "" });
+    } catch (cause) {
+      setEmailState({ busy: false, error: cause instanceof Error ? cause.message : "We could not save that." });
     }
   }
 
@@ -150,6 +162,14 @@ export default function Settings() {
               {passwordState.done && <p role="status" className="text-sm text-[#11b01e]">{passwordState.done}</p>}
               <button type="submit" disabled={passwordState.busy} className={`${primary} self-start`}>{passwordState.busy ? "Changing..." : "Change password"}</button>
             </form>
+          </Card>
+
+          <Card title="Notifications" hint="You always get notifications in the app. Emails are sent to the address above.">
+            <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
+              <span className="flex flex-col gap-1"><span className="font-medium">Email me about my money</span><span className="text-[#555653]">Money received, completed splits, and failed or returned transfers.</span></span>
+              <input type="checkbox" role="switch" checked={profile.emailNotifications} disabled={emailState.busy} onChange={(event) => void setEmails(event.target.checked)} className="size-5 shrink-0 accent-[#33a7f5]" />
+            </label>
+            {emailState.error && <p role="alert" className="text-sm text-[#af4b4b]">{emailState.error}</p>}
           </Card>
 
           <Card title="Session" hint={`You are signed in on ${profile.activeSessions} ${profile.activeSessions === 1 ? "device" : "devices"}.`}>
