@@ -10,7 +10,8 @@ import { postLedgerTransaction, systemLedgerAccountId } from "./ledger.ts";
 export async function recordTopUps(sql: Sql, userId: string, movements: HepaidMovement[]) {
   let recorded = 0;
   for (const movement of movements) {
-    if (movement.type !== "TopUp") continue;
+    // A bank transfer into the account, or the employer paying into the wallet from inside HePaid.
+    if (movement.type !== "TopUp" && movement.type !== "Credit") continue;
     if (!Number.isSafeInteger(movement.amount) || movement.amount <= 0) continue;
     const created = await sql.begin(async (transaction) => {
       const [collection] = await transaction<{ id: string }[]>`

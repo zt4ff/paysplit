@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import Image from "next/image";
 import { Arimo, Inter } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
+import AppHeader, { Icon } from "@/app/components/app-header";
 import AccountDetailsModal, { type CollectionAccount } from "@/app/components/account-details-modal";
 import SetupChecklistModal, { type SetupState } from "@/app/components/setup-checklist-modal";
 
@@ -14,7 +15,6 @@ type ActivityFilter = "all" | "wallets" | "beneficiaries";
 const inter = Inter({ subsets: ["latin"] });
 const arimo = Arimo({ subsets: ["latin"], weight: ["400", "700"] });
 
-const NAV_ITEMS = ["Dashboard", "Transactions", "Destination", "Split Rules"];
 type SplitItem = { id: string; ruleName: string; destinationType: "wallet" | "beneficiary"; destinationName: string; category: string; amountKobo: string; status: "completed" | "pending" | "failed" | "reversed" | "skipped"; reason: string | null };
 type SplitRun = { id: string; createdAt: string; items: SplitItem[] };
 
@@ -62,10 +62,6 @@ const CHART_BARS: { up?: number; down?: number }[] = [
   { up: 94 }, { down: 101 }, { up: 118, down: 54 }, { up: 69 }, { up: 103, down: 33 }, { down: 68 }, { up: 149 }, { up: 60, down: 120 }, { down: 59 },
 ];
 const pct = (value: number) => `${(value / PLOT_WIDTH) * 100}%`;
-
-function Icon({ name, size, className = "" }: { name: string; size: number; className?: string }) {
-  return <Image src={`/dashboard/${name}.svg`} alt="" width={size} height={size} unoptimized className={`shrink-0 ${className}`} style={{ width: size, height: size }} />;
-}
 
 function formatNaira(amount: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount || 0);
@@ -309,22 +305,7 @@ export default function Dashboard() {
 
   return (
     <main className={`${inter.className} isolate flex min-h-svh flex-col items-center bg-[#fbfdff] text-[#171918]`}>
-      <header className="sticky top-0 z-[4] flex h-[63px] w-full shrink-0 items-center justify-between border-b border-[#e4e4e4] bg-white px-4 sm:px-9">
-        <a href="/dashboard" className="flex items-center gap-[9px] text-base font-medium lg:w-[216px]"><Icon name="logo" size={30} />Paysplit</a>
-        <nav aria-label="Dashboard navigation" className="hidden h-[62px] items-end md:flex">
-          {NAV_ITEMS.map((item, index) => index === 0
-            ? <a key={item} href="/dashboard" aria-current="page" className="border-b-4 border-[#33a7f5] px-3 pb-[19px] pt-[23px] text-sm font-semibold leading-none">{item}</a>
-            : <a key={item} href="#" className="px-3 pb-[23px] pt-[23px] text-sm leading-none transition-colors hover:text-[#33a7f5]">{item}</a>)}
-        </nav>
-        <div className="flex items-center justify-end gap-3 lg:w-[216px]">
-          <button type="button" aria-label="Search" className="flex size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9]"><Icon name="search" size={20} /></button>
-          <button type="button" aria-label="Notifications" className="flex size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9]"><Icon name="notification" size={20} /></button>
-          <button type="button" aria-label="Profile" className="flex h-10 items-center gap-2 rounded-xl border border-[#e4e4e4] px-3 text-sm transition-colors hover:bg-[#f9f9f9]">
-            <span className="flex size-[23px] items-center justify-center rounded-full bg-[#eaf6ff] text-[11px] font-semibold text-[#33a7f5]">{(firstName || "P").slice(0, 1).toUpperCase()}</span>
-            {firstName}
-          </button>
-        </div>
-      </header>
+      <AppHeader active="Dashboard" firstName={firstName} />
 
       <section className="relative z-[3] flex min-h-[341px] w-full shrink-0 flex-col justify-end overflow-hidden px-4 pb-5 pt-10 sm:px-9" style={{ backgroundImage: HERO_BACKGROUND }}>
         <div className="absolute left-[calc(50%+72.5px)] top-[98px] hidden h-[415px] w-[469px] -translate-x-1/2 lg:block">
@@ -340,7 +321,7 @@ export default function Dashboard() {
           <div aria-hidden="true" className="hidden w-[50px] gap-0.5 lg:flex"><i className="h-1 flex-1 rounded-full bg-[#33a7f5]" /><i className="h-1 w-2 rounded-full bg-[#17415d]" /><i className="h-1 w-2 rounded-full bg-[#17415d]" /></div>
           <div className="flex items-center justify-end gap-3 lg:w-[375px]">
             <button type="button" className="flex h-[60px] items-center justify-center gap-2 rounded-xl bg-black/20 px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] ring-1 ring-white/10 transition-colors hover:bg-white/10">Export<Icon name="export" size={16} /></button>
-            <button type="button" onClick={openSetup} className="flex h-[60px] items-center gap-2 rounded-xl bg-[#33a7f5] px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] transition-colors hover:bg-[#1f97e8]"><Icon name="add" size={16} />Create Wallet</button>
+            <button type="button" onClick={() => (setupComplete ? router.push("/destinations") : openSetup())} className="flex h-[60px] items-center gap-2 rounded-xl bg-[#33a7f5] px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] transition-colors hover:bg-[#1f97e8]"><Icon name="add" size={16} />Create Wallet</button>
           </div>
         </div>
       </section>
