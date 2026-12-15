@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import Image from "next/image";
 import { Arimo, Inter } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
+import AccountDetailsModal, { type CollectionAccount } from "@/app/components/account-details-modal";
 import SetupChecklistModal, { type SetupState } from "@/app/components/setup-checklist-modal";
 
 type AccountsResponse = { collectionBalanceKobo: string; walletsBalanceKobo: string; wallets: { balanceKobo: string }[] };
@@ -188,6 +189,8 @@ export default function Dashboard() {
   const searchParams = useSearchParams();
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [accounts, setAccounts] = useState<AccountsResponse | null>(null);
+  const [collectionAccount, setCollectionAccount] = useState<CollectionAccount | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [now, setNow] = useState<Date | null>(null);
@@ -211,6 +214,13 @@ export default function Dashboard() {
       setFirstName(data.user?.firstName || "");
       setLastName(data.user?.lastName || "");
       setSetup(data.setup);
+      const collectionResponse = await fetch("/api/collection-account", { cache: "no-store" });
+      if (collectionResponse.ok) {
+        const { account } = await collectionResponse.json();
+        setCollectionAccount(account);
+        // Pick up any pay-in the bank has confirmed since the last visit; balances still load if this fails.
+        if (account) await fetch("/api/collection-account/sync", { method: "POST" }).catch(() => null);
+      }
       const accountsResponse = await fetch("/api/accounts", { cache: "no-store" });
       if (!accountsResponse.ok) throw new Error("We could not load your balances.");
       setAccounts(await accountsResponse.json());
@@ -323,8 +333,8 @@ export default function Dashboard() {
                   <button type="button" aria-label={balanceHidden ? "Show balance" : "Hide balance"} aria-pressed={balanceHidden} onClick={() => setBalanceHidden((hidden) => !hidden)} className={balanceHidden ? "opacity-50" : ""}><Icon name="eye" size={34} /></button>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-sm leading-none">
-                  <p className="text-[#555653]">{[firstName, lastName].filter(Boolean).join(" ")}</p>
-                  <button type="button" onClick={openSetup} className="font-medium text-[#33a7f5] underline">View Account Details</button>
+                  <p className="text-[#555653]">{[firstName, lastName].filter(Boolean).join(" ")}{collectionAccount?.bankAccounts[0] ? ` · ${collectionAccount.bankAccounts[0].bankName} ••••${collectionAccount.bankAccounts[0].accountNumber.slice(-4)}` : ""}</p>
+                  <button type="button" onClick={() => setAccountOpen(true)} className="font-medium text-[#33a7f5] underline">{collectionAccount ? "View Account Details" : "Get Account Number"}</button>
                 </div>
               </div>
             </div>
@@ -475,6 +485,7 @@ export default function Dashboard() {
       </>}
 
       {modalOpen && !loading && <SetupChecklistModal initialSetup={setup} onClose={closeModal} onStateChange={setSetup} />}
+      {accountOpen && <AccountDetailsModal account={collectionAccount} onOpened={setCollectionAccount} onClose={() => setAccountOpen(false)} />}
     </main>
   );
 }
