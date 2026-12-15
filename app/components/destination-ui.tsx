@@ -37,7 +37,7 @@ export async function api<T>(url: string, method = "GET", body?: unknown): Promi
 }
 
 /** Page frame shared by the destination screens: header, title and breadcrumb. */
-export function DestinationPage({ crumbs, action, children, title = "Destinations", active = "Destination" }: { crumbs: { label: string; href?: string }[]; action?: ReactNode; children: ReactNode; title?: string; active?: "Destination" | "Split Rules" | "Transactions" }) {
+export function DestinationPage({ crumbs, action, children, title = "Destinations", active = "Destination" }: { crumbs: { label: string; href?: string }[]; action?: ReactNode; children: ReactNode; title?: string; active?: "Destination" | "Split Rules" | "Transactions" | null }) {
   const [firstName, setFirstName] = useState("");
   useEffect(() => {
     api<{ user: { firstName: string } }>("/api/setup").then((data) => setFirstName(data.user?.firstName ?? "")).catch(() => undefined);

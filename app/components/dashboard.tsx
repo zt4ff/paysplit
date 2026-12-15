@@ -54,13 +54,24 @@ const cardBackground = (opacity: number, base: string) => `${radialGlow(329, 323
 // Plot geometry from the mockup: 856 x 298, nine 95px columns with 77px bars, zero line at 148.
 const PLOT_WIDTH = 856;
 const ZERO_Y = 148;
-const AXIS_LABELS = ["₦65", "₦45", "₦25", "₦0", "-₦25", "-₦45", "-₦65"];
-const MONTH_LABELS = ["Jun 25", "Jul 25", "Aug 25", "Sep 25", "Oct 25", "Nov 25", "Dec 25", "Jan 25", "Feb 25"];
 const GRID_LINES = [20, 62, 104, 190, 232, 274];
-const SELECTED_COLUMN = 4;
-const CHART_BARS: { up?: number; down?: number }[] = [
-  { up: 94 }, { down: 101 }, { up: 118, down: 54 }, { up: 69 }, { up: 103, down: 33 }, { down: 68 }, { up: 149 }, { up: 60, down: 120 }, { down: 59 },
-];
+const AXIS_STEPS = [3, 2, 1, 0, -1, -2, -3];
+// Three 42px grid steps on each side of the zero line.
+const BAR_MAX = 126;
+
+type CashFlowMonth = { month: string; payInsKobo: string; walletsKobo: string; beneficiariesKobo: string };
+type CashFlow = { months: CashFlowMonth[]; payInsThisMonthKobo: string; changePercent: number | null };
+
+const monthDate = (month: string) => new Date(`${month}-01T00:00:00Z`);
+const monthLabel = (month: string, long = false) => monthDate(month).toLocaleDateString("en-US", long ? { month: "long", year: "numeric", timeZone: "UTC" } : { month: "short", year: "2-digit", timeZone: "UTC" });
+const compactNaira = (naira: number) => `₦${new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(naira)}`;
+
+/** The smallest 1, 2 or 5 x 10^n that three grid steps of it cover `naira`. */
+function axisStep(naira: number) {
+  const raw = Math.max(naira, 1) / 3;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map((factor) => factor * power).find((step) => step >= raw) ?? 10 * power;
+}
 const pct = (value: number) => `${(value / PLOT_WIDTH) * 100}%`;
 
 function formatNaira(amount: number) {
@@ -150,46 +161,61 @@ function PartitionGauge({ walletShare, beneficiaryShare, remaining, remainingPer
   );
 }
 
-function CashFlowChart({ active, tooltipDate, walletAmount, beneficiaryAmount }: { active: boolean; tooltipDate: string; walletAmount: number; beneficiaryAmount: number }) {
+function CashFlowChart({ months }: { months: CashFlowMonth[] }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const values = months.map((month) => ({ wallets: Number(month.walletsKobo) / 100, beneficiaries: Number(month.beneficiariesKobo) / 100 }));
+  const step = axisStep(Math.max(0, ...values.flatMap((value) => [value.wallets, value.beneficiaries])));
+  const height = (naira: number) => (naira <= 0 ? 0 : Math.max(4, Math.round((naira / (step * 3)) * BAR_MAX)));
+  const hasData = values.some((value) => value.wallets > 0 || value.beneficiaries > 0);
+  const latest = values.findLastIndex((value) => value.wallets > 0 || value.beneficiaries > 0);
+  const selected = picked ?? (latest < 0 ? null : latest);
+  const column = PLOT_WIDTH / Math.max(months.length, 1);
   return (
     <div className="w-full overflow-x-auto">
       <div className="flex min-w-[620px] items-start gap-4">
-        <div className="relative h-[298px] w-[23px] shrink-0 text-center text-[11px] text-[#555653]">
-          {AXIS_LABELS.map((label, index) => <p key={label} className="absolute left-1/2 w-[29px] -translate-x-1/2 leading-none" style={{ top: 15 + index * 42 }}>{label}</p>)}
+        <div className="relative h-[298px] w-[34px] shrink-0 text-center text-[11px] text-[#555653]">
+          {AXIS_STEPS.map((steps, index) => <p key={steps} className="absolute left-1/2 w-[44px] -translate-x-1/2 leading-none" style={{ top: 15 + index * 42 }}>{steps < 0 ? "-" : ""}{steps === 0 ? "₦0" : compactNaira(Math.abs(steps) * step)}</p>)}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <div className="relative h-[298px] w-full border-b border-l border-[#e4e4e4]" role="img" aria-label="Salary allocation and split cash flow chart">
+          <div className="relative h-[298px] w-full border-b border-l border-[#e4e4e4]" role="group" aria-label="Money moved into wallets and sent to beneficiaries, by month">
             {GRID_LINES.map((top) => <div key={top} className="absolute inset-x-0 border-t border-[#f0f0f0]" style={{ top }} />)}
-            {MONTH_LABELS.map((month, index) => <div key={month} className="absolute inset-y-0 border-l border-dashed border-[#e4e4e4]" style={{ left: pct((index + 1) * 95 - 1) }} />)}
+            {months.map((month, index) => <div key={month.month} className="absolute inset-y-0 border-l border-dashed border-[#e4e4e4]" style={{ left: pct((index + 1) * column - 1) }} />)}
             <div className="absolute inset-x-0 border-t-[1.5px] border-dashed border-[#7c7c7c]" style={{ top: ZERO_Y - 1 }} />
-            {active && CHART_BARS.map((bar, index) => {
-              const selected = index === SELECTED_COLUMN;
-              const up = selected && walletAmount <= 0 ? undefined : bar.up;
-              const down = selected && beneficiaryAmount <= 0 ? undefined : bar.down;
+            {!hasData && <p className="absolute inset-x-0 top-[96px] text-center text-sm text-[#555653]">Your splits will show here after your first pay-in.</p>}
+            {months.map((month, index) => {
+              const active = index === selected;
+              const up = height(values[index].wallets);
+              const down = height(values[index].beneficiaries);
               return (
-                <div key={MONTH_LABELS[index]} className="absolute inset-y-0" style={{ left: pct(9 + index * 95), width: pct(77) }}>
-                  {up !== undefined && <>
-                    <div className={`absolute inset-x-0 rounded-t-[20px] ${selected ? "bg-[#33a7f5]" : "bg-gradient-to-b from-[#eaf6ff] to-[#ffffff00]"}`} style={{ top: ZERO_Y - up, height: up }} />
-                    <div className="absolute inset-x-0 h-0.5 bg-[#33a7f5]" style={{ top: ZERO_Y - up }} />
+                <button key={month.month} type="button" onMouseEnter={() => setPicked(index)} onFocus={() => setPicked(index)} onClick={() => setPicked(index)}
+                  aria-label={`${monthLabel(month.month, true)}: ${formatNaira(values[index].wallets)} into wallets, ${formatNaira(values[index].beneficiaries)} to beneficiaries`}
+                  className="absolute inset-y-0 outline-none focus-visible:ring-2 focus-visible:ring-[#33a7f5]" style={{ left: pct(9 + index * column), width: pct(column - 18) }}>
+                  {up > 0 && <>
+                    <span className={`absolute inset-x-0 rounded-t-[20px] ${active ? "bg-[#33a7f5]" : "bg-gradient-to-b from-[#eaf6ff] to-[#ffffff00]"}`} style={{ top: ZERO_Y - up, height: up }} />
+                    <span className="absolute inset-x-0 h-0.5 bg-[#33a7f5]" style={{ top: ZERO_Y - up }} />
                   </>}
-                  {down !== undefined && <>
-                    <div className={`absolute inset-x-0 rounded-b-[18px] ${selected ? "bg-[#191a19]" : "bg-gradient-to-b from-[#ffffff00] to-[#f4f4f3]"}`} style={{ top: ZERO_Y, height: down }} />
-                    <div className="absolute inset-x-0 h-0.5 bg-[#171918]" style={{ top: ZERO_Y + down }} />
+                  {down > 0 && <>
+                    <span className={`absolute inset-x-0 rounded-b-[18px] ${active ? "bg-[#191a19]" : "bg-gradient-to-b from-[#ffffff00] to-[#f4f4f3]"}`} style={{ top: ZERO_Y, height: down }} />
+                    <span className="absolute inset-x-0 h-0.5 bg-[#171918]" style={{ top: ZERO_Y + down }} />
                   </>}
-                </div>
+                </button>
               );
             })}
-            {active && <>
-              <div className="absolute inset-y-0 border-l-[1.5px] border-dashed border-[#555653]" style={{ left: pct(474) }} />
-              <div className="absolute size-3 -translate-x-1/2 rounded-full border-[1.5px] border-[#33a7f5] bg-white" style={{ left: pct(475), top: ZERO_Y - 7 }} />
-              <div className="absolute flex w-[166px] flex-col gap-3 rounded-xl border border-[#e4e4e4] bg-white p-3" style={{ left: `calc(${pct(475)} + 12px)`, top: 40 }}>
-                <p className="text-xs text-[#555653]">{tooltipDate}</p>
-                <p className="flex items-center gap-2 text-sm font-medium text-black"><i className="size-[7px] rounded-full bg-[#33a7f5]" />+{formatNaira(walletAmount)}</p>
-                <p className="flex items-center gap-2 text-sm font-medium text-black"><i className="size-[7px] rounded-full bg-[#171918]" />-{formatNaira(beneficiaryAmount)}</p>
-              </div>
-            </>}
+            {selected !== null && hasData && (() => {
+              const center = (selected + 0.5) * column;
+              const left = selected >= months.length - 2;
+              return <>
+                <div className="pointer-events-none absolute inset-y-0 border-l-[1.5px] border-dashed border-[#555653]" style={{ left: pct(center - 1) }} />
+                <div className="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border-[1.5px] border-[#33a7f5] bg-white" style={{ left: pct(center), top: ZERO_Y - 7 }} />
+                <div className="pointer-events-none absolute flex w-[166px] flex-col gap-3 rounded-xl border border-[#e4e4e4] bg-white p-3" style={left ? { right: `calc(${pct(PLOT_WIDTH - center)} + 12px)`, top: 40 } : { left: `calc(${pct(center)} + 12px)`, top: 40 }}>
+                  <p className="text-xs text-[#555653]">{monthLabel(months[selected].month, true)}</p>
+                  <p className="flex items-center gap-2 text-sm font-medium text-black"><i className="size-[7px] rounded-full bg-[#33a7f5]" />+{formatNaira(values[selected].wallets)}</p>
+                  <p className="flex items-center gap-2 text-sm font-medium text-black"><i className="size-[7px] rounded-full bg-[#171918]" />-{formatNaira(values[selected].beneficiaries)}</p>
+                </div>
+              </>;
+            })()}
           </div>
-          <div className="flex w-full text-center text-sm text-[#555653]">{MONTH_LABELS.map((month) => <p key={month} className="min-w-0 flex-1">{month}</p>)}</div>
+          <div className="flex w-full text-center text-sm text-[#555653]">{months.map((month) => <p key={month.month} className="min-w-0 flex-1">{monthLabel(month.month)}</p>)}</div>
         </div>
       </div>
     </div>
@@ -212,6 +238,7 @@ export default function Dashboard() {
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [activitySearch, setActivitySearch] = useState("");
+  const [cashFlow, setCashFlow] = useState<CashFlow | null>(null);
   const [splitRuns, setSplitRuns] = useState<SplitRun[]>([]);
   const [splitting, setSplitting] = useState(false);
   const [splitMessage, setSplitMessage] = useState("");
@@ -239,6 +266,8 @@ export default function Dashboard() {
       const accountsResponse = await fetch("/api/accounts", { cache: "no-store" });
       if (!accountsResponse.ok) throw new Error("We could not load your balances.");
       setAccounts(await accountsResponse.json());
+      const analyticsResponse = await fetch("/api/analytics", { cache: "no-store" });
+      if (analyticsResponse.ok) setCashFlow(await analyticsResponse.json());
       const splitsResponse = await fetch("/api/splits", { cache: "no-store" });
       if (splitsResponse.ok) setSplitRuns((await splitsResponse.json()).runs);
     } catch (cause) {
@@ -385,9 +414,10 @@ export default function Dashboard() {
                 <div className="flex flex-col gap-[17px]">
                   <h2 className="text-base font-normal leading-none">Salary Allocation &amp; Split Cash Flow</h2>
                   <div className="flex items-baseline gap-2.5">
-                    <p className="text-[32px] font-medium leading-none">{money(monthlySalary)}</p>
-                    <p className="text-xs text-[#11b01e]">+18%</p>
-                    <p className="text-xs text-[#555653]">from last month</p>
+                    <p className="text-[32px] font-medium leading-none">{formatNaira(Number(cashFlow?.payInsThisMonthKobo ?? 0) / 100)}</p>
+                    {typeof cashFlow?.changePercent === "number"
+                      ? <><p className={`text-xs ${cashFlow.changePercent < 0 ? "text-[#af4b4b]" : "text-[#11b01e]"}`}>{cashFlow.changePercent >= 0 ? "+" : ""}{cashFlow.changePercent}%</p><p className="text-xs text-[#555653]">from last month</p></>
+                      : <p className="text-xs text-[#555653]">paid in this month</p>}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-6">
@@ -395,10 +425,10 @@ export default function Dashboard() {
                     <span className="flex items-center gap-2"><i className="size-[7px] rounded-full bg-[#33a7f5]" />Wallets</span>
                     <span className="flex items-center gap-2"><i className="size-[7px] rounded-full bg-[#171918]" />Beneficiaries</span>
                   </div>
-                  <button type="button" className="flex h-10 items-center justify-center gap-2 rounded-xl border border-[#e4e4e4] bg-[#faf9f6] px-4 text-sm">Dec 01 - Dec 09<Icon name="arrow-right-16" size={16} className="rotate-90" /></button>
+                  {cashFlow && <p className="flex h-10 items-center rounded-xl border border-[#e4e4e4] bg-[#faf9f6] px-4 text-sm">{monthLabel(cashFlow.months[0].month)} - {monthLabel(cashFlow.months[cashFlow.months.length - 1].month)}</p>}
                 </div>
               </div>
-              <CashFlowChart active={setupComplete} tooltipDate={payday ? payday.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" }) : ""} walletAmount={walletBalance} beneficiaryAmount={beneficiaryBalance} />
+              <CashFlowChart months={cashFlow?.months ?? []} />
             </section>
 
             <section className="flex w-full shrink-0 flex-col gap-4 rounded-3xl border border-[#e4e4e4] bg-[#f9f9f9] p-2 xl:h-[460px] xl:w-[420px]">
