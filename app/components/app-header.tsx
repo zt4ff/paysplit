@@ -5,7 +5,7 @@ export const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "Transactions", href: null },
   { label: "Destination", href: "/destinations" },
-  { label: "Split Rules", href: null },
+  { label: "Split Rules", href: "/rules" },
 ] as const;
 
 export function Icon({ name, size, className = "" }: { name: string; size: number; className?: string }) {

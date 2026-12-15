@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ACCENTS, Field, Modal, ModalActions, api, fieldClass, type BeneficiarySummary, type WalletSummary } from "@/app/components/destination-ui";
 import { SETUP_ACCENT_COLORS, SETUP_BANKS, SETUP_CATEGORIES } from "@/lib/setup-config";
 
-export function WalletForm({ wallet, onClose, onSaved }: { wallet?: WalletSummary; onClose: () => void; onSaved: () => void }) {
+export function WalletForm({ wallet, onClose, onSaved }: { wallet?: WalletSummary; onClose: () => void; onSaved: (ruleFor?: string) => void }) {
+  const thenRule = useRef(false);
   const [name, setName] = useState(wallet?.name ?? "");
   const [category, setCategory] = useState(wallet?.category ?? "Emergency");
   const [accentColor, setAccentColor] = useState(wallet?.accentColor ?? "Green");
@@ -19,11 +20,12 @@ export function WalletForm({ wallet, onClose, onSaved }: { wallet?: WalletSummar
     setBusy(true);
     setError("");
     try {
-      await api(wallet ? `/api/wallets/${wallet.id}` : "/api/wallets", wallet ? "PATCH" : "POST", { name, category, accentColor, targetAmount: noTarget ? null : Number(target) });
-      onSaved();
+      const saved = await api<{ id?: string }>(wallet ? `/api/wallets/${wallet.id}` : "/api/wallets", wallet ? "PATCH" : "POST", { name, category, accentColor, targetAmount: noTarget ? null : Number(target) });
+      onSaved(thenRule.current && saved.id ? `wallet:${saved.id}` : undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Please try again.");
       setBusy(false);
+      thenRule.current = false;
     }
   }
 
@@ -46,13 +48,14 @@ export function WalletForm({ wallet, onClose, onSaved }: { wallet?: WalletSummar
             </span>
           </Field>
         </div>
-        <ModalActions busy={busy} error={error} submitLabel={wallet ? "Save changes" : "Create Wallet"} onCancel={onClose} />
+        <ModalActions busy={busy} error={error} submitLabel={wallet ? "Save changes" : "Save"} onCancel={onClose} secondary={wallet ? undefined : { label: "Create Rule", onClick: () => { thenRule.current = true; } }} />
       </form>
     </Modal>
   );
 }
 
-export function BeneficiaryForm({ beneficiary, onClose, onSaved }: { beneficiary?: BeneficiarySummary; onClose: () => void; onSaved: () => void }) {
+export function BeneficiaryForm({ beneficiary, onClose, onSaved }: { beneficiary?: BeneficiarySummary; onClose: () => void; onSaved: (ruleFor?: string) => void }) {
+  const thenRule = useRef(false);
   const [bankName, setBankName] = useState(beneficiary?.bankName ?? "");
   const [accountNumber, setAccountNumber] = useState("");
   const [category, setCategory] = useState(beneficiary?.category ?? "Emergency");
@@ -80,11 +83,12 @@ export function BeneficiaryForm({ beneficiary, onClose, onSaved }: { beneficiary
     setBusy(true);
     setError("");
     try {
-      await api(beneficiary ? `/api/beneficiaries/${beneficiary.id}` : "/api/beneficiaries", beneficiary ? "PATCH" : "POST", { bankName, accountNumber, category, narration });
-      onSaved();
+      const saved = await api<{ id?: string }>(beneficiary ? `/api/beneficiaries/${beneficiary.id}` : "/api/beneficiaries", beneficiary ? "PATCH" : "POST", { bankName, accountNumber, category, narration });
+      onSaved(thenRule.current && saved.id ? `beneficiary:${saved.id}` : undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Please try again.");
       setBusy(false);
+      thenRule.current = false;
     }
   }
 
@@ -109,13 +113,13 @@ export function BeneficiaryForm({ beneficiary, onClose, onSaved }: { beneficiary
           </Field>
           <Field label="Payment Narration / Reference Note (optional)" className="sm:col-span-2"><input maxLength={100} value={narration} onChange={(event) => setNarration(event.target.value)} placeholder="e.g., payment for rent" className={fieldClass} /></Field>
         </div>
-        <ModalActions busy={busy} error={error} submitLabel={beneficiary ? "Save changes" : "Add beneficiary"} onCancel={onClose} />
+        <ModalActions busy={busy} error={error} submitLabel={beneficiary ? "Save changes" : "Save"} onCancel={onClose} secondary={beneficiary ? undefined : { label: "Create Rule", onClick: () => { thenRule.current = true; } }} />
       </form>
     </Modal>
   );
 }
 
-export function ConfirmRemove({ name, url, onClose, onRemoved }: { name: string; url: string; onClose: () => void; onRemoved: () => void }) {
+export function ConfirmRemove({ name, url, message = "Any split rule that sends money here will be switched off. Past transactions are kept.", onClose, onRemoved }: { name: string; url: string; message?: string; onClose: () => void; onRemoved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent) {
@@ -133,7 +137,7 @@ export function ConfirmRemove({ name, url, onClose, onRemoved }: { name: string;
   return (
     <Modal title={`Remove ${name}?`} onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
-        <p className="px-6 pb-6 text-center text-base text-[#555653]">Any split rule that sends money here will be switched off. Past transactions are kept.</p>
+        <p className="px-6 pb-6 text-center text-base text-[#555653]">{message}</p>
         <ModalActions busy={busy} error={error} submitLabel="Remove" onCancel={onClose} />
       </form>
     </Modal>

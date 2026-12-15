@@ -109,7 +109,7 @@ export async function loadAccounts(userId: string): Promise<AccountsSummary> {
     `,
     sql<{ id: string; name: string; priority: number; wallet_id: string | null; beneficiary_id: string | null; method: "fixed_amount" | "percentage"; amount_kobo: string | null; percent_bps: number | null; active: boolean }[]>`
       SELECT id, name, priority, wallet_id, beneficiary_id, method, amount_kobo, percent_bps, active
-      FROM split_rules WHERE user_id = ${userId} ORDER BY priority, created_at
+      FROM split_rules WHERE user_id = ${userId} AND archived_at IS NULL ORDER BY priority, created_at
     `,
   ]);
 
