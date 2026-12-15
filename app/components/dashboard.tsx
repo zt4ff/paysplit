@@ -320,7 +320,7 @@ export default function Dashboard() {
           </div>
           <div aria-hidden="true" className="hidden w-[50px] gap-0.5 lg:flex"><i className="h-1 flex-1 rounded-full bg-[#33a7f5]" /><i className="h-1 w-2 rounded-full bg-[#17415d]" /><i className="h-1 w-2 rounded-full bg-[#17415d]" /></div>
           <div className="flex items-center justify-end gap-3 lg:w-[375px]">
-            <button type="button" className="flex h-[60px] items-center justify-center gap-2 rounded-xl bg-black/20 px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] ring-1 ring-white/10 transition-colors hover:bg-white/10">Export<Icon name="export" size={16} /></button>
+            <a href="/api/transactions/statement" download className="flex h-[60px] items-center justify-center gap-2 rounded-xl bg-black/20 px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] ring-1 ring-white/10 transition-colors hover:bg-white/10">Export<Icon name="export" size={16} /></a>
             <button type="button" onClick={() => (setupComplete ? router.push("/destinations") : openSetup())} className="flex h-[60px] items-center gap-2 rounded-xl bg-[#33a7f5] px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] transition-colors hover:bg-[#1f97e8]"><Icon name="add" size={16} />Create Wallet</button>
           </div>
         </div>

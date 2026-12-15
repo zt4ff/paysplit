@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard" },
-  { label: "Transactions", href: null },
+  { label: "Transactions", href: "/transactions" },
   { label: "Destination", href: "/destinations" },
   { label: "Split Rules", href: "/rules" },
 ] as const;
@@ -18,10 +18,8 @@ export default function AppHeader({ active, firstName }: { active: (typeof NAV_I
       <Link href="/dashboard" className="flex items-center gap-[9px] text-base font-medium lg:w-[216px]"><Icon name="logo" size={30} />Paysplit</Link>
       <nav aria-label="Main navigation" className="flex h-[62px] items-end overflow-x-auto">
         {NAV_ITEMS.map((item) => item.label === active
-          ? <Link key={item.label} href={item.href ?? "#"} aria-current="page" className="whitespace-nowrap border-b-4 border-[#33a7f5] px-3 pb-[19px] pt-[23px] text-sm font-semibold leading-none">{item.label}</Link>
-          : item.href
-            ? <Link key={item.label} href={item.href} className="whitespace-nowrap px-3 pb-[23px] pt-[23px] text-sm leading-none transition-colors hover:text-[#33a7f5]">{item.label}</Link>
-            : <span key={item.label} aria-disabled="true" title="Coming soon" className="hidden cursor-default whitespace-nowrap px-3 pb-[23px] pt-[23px] text-sm leading-none text-[#9a9a9a] md:block">{item.label}</span>)}
+          ? <Link key={item.label} href={item.href} aria-current="page" className="whitespace-nowrap border-b-4 border-[#33a7f5] px-3 pb-[19px] pt-[23px] text-sm font-semibold leading-none">{item.label}</Link>
+          : <Link key={item.label} href={item.href} className="whitespace-nowrap px-3 pb-[23px] pt-[23px] text-sm leading-none transition-colors hover:text-[#33a7f5]">{item.label}</Link>)}
       </nav>
       <div className="flex items-center justify-end gap-3 lg:w-[216px]">
         <button type="button" aria-label="Search" className="hidden size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9] sm:flex"><Icon name="search" size={20} /></button>
