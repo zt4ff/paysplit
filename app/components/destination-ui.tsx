@@ -37,17 +37,17 @@ export async function api<T>(url: string, method = "GET", body?: unknown): Promi
 }
 
 /** Page frame shared by the destination screens: header, title and breadcrumb. */
-export function DestinationPage({ crumbs, action, children }: { crumbs: { label: string; href?: string }[]; action?: ReactNode; children: ReactNode }) {
+export function DestinationPage({ crumbs, action, children, title = "Destinations", active = "Destination" }: { crumbs: { label: string; href?: string }[]; action?: ReactNode; children: ReactNode; title?: string; active?: "Destination" | "Split Rules" }) {
   const [firstName, setFirstName] = useState("");
   useEffect(() => {
     api<{ user: { firstName: string } }>("/api/setup").then((data) => setFirstName(data.user?.firstName ?? "")).catch(() => undefined);
   }, []);
   return (
     <main className={`${inter.className} flex min-h-svh flex-col bg-[#fbfdff] text-[#171918]`}>
-      <AppHeader active="Destination" firstName={firstName} />
+      <AppHeader active={active} firstName={firstName} />
       <div className="flex w-full flex-wrap items-end justify-between gap-4 px-4 pb-5 pt-6 sm:px-9">
         <div className="flex flex-col gap-3">
-          <h1 className="text-2xl font-normal leading-none">Destinations</h1>
+          <h1 className="text-2xl font-normal leading-none">{title}</h1>
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm">
             {crumbs.map((crumb, index) => (
               <span key={crumb.label} className="flex items-center gap-2">
@@ -89,12 +89,13 @@ export function Field({ label, children, className = "" }: { label: string; chil
   return <label className={`flex flex-col gap-2 text-sm font-medium text-[#414651] ${className}`}>{label}{children}</label>;
 }
 
-export function ModalActions({ busy, error, submitLabel, onCancel }: { busy: boolean; error: string; submitLabel: string; onCancel: () => void }) {
+export function ModalActions({ busy, error, submitLabel, onCancel, secondary }: { busy: boolean; error: string; submitLabel: string; onCancel: () => void; secondary?: { label: string; onClick: () => void } }) {
   return (
     <div className="flex flex-col gap-3 border-t border-[#e9eaeb] p-6">
       {error && <p role="alert" className="text-sm text-[#af4b4b]">{error}</p>}
       <div className="flex gap-3">
         <button type="button" onClick={onCancel} disabled={busy} className="h-[60px] flex-1 rounded-xl border border-[#d5d7da] text-base font-medium">Cancel</button>
+        {secondary && <button type="submit" onClick={secondary.onClick} disabled={busy} className="h-[60px] flex-1 rounded-xl border border-[#33a7f5] text-base font-medium text-[#33a7f5]">{secondary.label}</button>}
         <button type="submit" disabled={busy} className="h-[60px] flex-1 rounded-xl bg-[#33a7f5] text-base font-medium text-white transition-colors hover:bg-[#1f97e8] disabled:opacity-60">{busy ? "Saving..." : submitLabel}</button>
       </div>
     </div>

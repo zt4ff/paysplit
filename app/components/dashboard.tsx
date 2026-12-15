@@ -404,7 +404,7 @@ export default function Dashboard() {
             <section className="flex w-full shrink-0 flex-col gap-4 rounded-3xl border border-[#e4e4e4] bg-[#f9f9f9] p-2 xl:h-[460px] xl:w-[420px]">
               <div className="flex w-full items-center justify-between px-5 pt-3">
                 <h2 className="text-lg font-normal leading-none">Salary Partition</h2>
-                <button type="button" onClick={openSetup} className="flex items-center gap-2 text-base leading-none text-[#33a7f5]">See rules<Icon name="arrow-right-blue-18" size={18} /></button>
+                <button type="button" onClick={() => (setupComplete ? router.push("/rules") : openSetup())} className="flex items-center gap-2 text-base leading-none text-[#33a7f5]">See rules<Icon name="arrow-right-blue-18" size={18} /></button>
               </div>
               <div className="flex w-full flex-1 flex-col justify-end gap-[49px] rounded-[20px] border border-[#e4e4e4] bg-white p-5">
                 <div className="flex h-[220px] w-full items-center justify-center">

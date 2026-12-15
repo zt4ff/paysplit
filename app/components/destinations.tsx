@@ -38,7 +38,11 @@ export default function Destinations() {
     return () => window.clearTimeout(task);
   }, [load]);
 
-  const saved = () => { setDialog(null); void load(); };
+  const saved = (ruleFor?: string) => {
+    if (ruleFor) return router.push(`/rules?new=${ruleFor}`);
+    setDialog(null);
+    void load();
+  };
   const query = search.trim().toLowerCase();
   const beneficiaries = (data?.beneficiaries ?? []).filter((item) =>
     (filter === "all" || (filter === "active") === Boolean(item.rule?.active))
@@ -141,7 +145,7 @@ export default function Destinations() {
 
       {dialog?.kind === "wallet" && <WalletForm wallet={dialog.wallet} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === "beneficiary" && <BeneficiaryForm beneficiary={dialog.beneficiary} onClose={() => setDialog(null)} onSaved={saved} />}
-      {dialog?.kind === "remove" && <ConfirmRemove name={dialog.name} url={dialog.url} onClose={() => setDialog(null)} onRemoved={saved} />}
+      {dialog?.kind === "remove" && <ConfirmRemove name={dialog.name} url={dialog.url} onClose={() => setDialog(null)} onRemoved={() => saved()} />}
     </DestinationPage>
   );
 }

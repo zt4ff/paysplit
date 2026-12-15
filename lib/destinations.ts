@@ -185,7 +185,7 @@ async function rulesFor(sql: Sql, userId: string) {
   // The highest-priority rule for each destination, active ones first.
   return sql<RuleRow[]>`
     SELECT id, name, method, amount_kobo, percent_bps, active, updated_at, wallet_id, beneficiary_id
-    FROM split_rules WHERE user_id = ${userId} ORDER BY active DESC, priority, created_at
+    FROM split_rules WHERE user_id = ${userId} AND archived_at IS NULL ORDER BY active DESC, priority, created_at
   `;
 }
 
