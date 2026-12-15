@@ -15,6 +15,22 @@ const inter = Inter({ subsets: ["latin"] });
 const arimo = Arimo({ subsets: ["latin"], weight: ["400", "700"] });
 
 const NAV_ITEMS = ["Dashboard", "Transactions", "Destination", "Split Rules"];
+type SplitItem = { id: string; ruleName: string; destinationType: "wallet" | "beneficiary"; destinationName: string; category: string; amountKobo: string; status: "completed" | "pending" | "failed" | "reversed" | "skipped"; reason: string | null };
+type SplitRun = { id: string; createdAt: string; items: SplitItem[] };
+
+const SPLIT_STATUS: Record<SplitItem["status"], { label: string; className: string }> = {
+  completed: { label: "Completed", className: "bg-[#edf7ee] text-[#11b01e]" },
+  pending: { label: "Processing", className: "bg-[#f9f9f9] text-[#555653]" },
+  failed: { label: "Failed", className: "bg-[#f7eded] text-[#af4b4b]" },
+  reversed: { label: "Returned", className: "bg-[#f7eded] text-[#af4b4b]" },
+  skipped: { label: "Skipped", className: "bg-[#f9f9f9] text-[#555653]" },
+};
+const SKIP_REASONS: Record<string, string> = {
+  insufficient_funds: "Not enough was left of this pay-in to cover the full amount.",
+  below_minimum: "The share was under the ₦1 minimum for a bank transfer.",
+  nothing_to_allocate: "Nothing was left of this pay-in for this rule.",
+};
+
 const ACTIVITY_FILTERS: { id: ActivityFilter; label: string }[] = [
   { id: "all", label: "All Transactions" },
   { id: "wallets", label: "Wallets" },
@@ -200,6 +216,9 @@ export default function Dashboard() {
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [activitySearch, setActivitySearch] = useState("");
+  const [splitRuns, setSplitRuns] = useState<SplitRun[]>([]);
+  const [splitting, setSplitting] = useState(false);
+  const [splitMessage, setSplitMessage] = useState("");
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -224,6 +243,8 @@ export default function Dashboard() {
       const accountsResponse = await fetch("/api/accounts", { cache: "no-store" });
       if (!accountsResponse.ok) throw new Error("We could not load your balances.");
       setAccounts(await accountsResponse.json());
+      const splitsResponse = await fetch("/api/splits", { cache: "no-store" });
+      if (splitsResponse.ok) setSplitRuns((await splitsResponse.json()).runs);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "We could not load your dashboard.");
     } finally {
@@ -236,6 +257,21 @@ export default function Dashboard() {
     const task = window.setTimeout(() => { void loadDashboard(); }, 0);
     return () => window.clearTimeout(task);
   }, [loadDashboard]);
+
+  const runSplit = async () => {
+    setSplitting(true);
+    setSplitMessage("");
+    try {
+      const response = await fetch("/api/splits/run", { method: "POST" });
+      const body = await response.json().catch(() => ({}));
+      setSplitMessage(response.ok ? "Split started." : body.error || "We could not run the split. Please try again.");
+      if (response.ok) await loadDashboard();
+    } catch {
+      setSplitMessage("We could not run the split. Please try again.");
+    } finally {
+      setSplitting(false);
+    }
+  };
 
   const setupComplete = setup?.status === "completed";
   const income = setup?.formData.income;
@@ -255,6 +291,12 @@ export default function Dashboard() {
   const ruleMatchesFilter = activityFilter === "all" || (activityFilter === "wallets" ? rule?.destinationType === "wallet" : rule?.destinationType === "beneficiary");
   const ruleMatchesSearch = !activitySearch.trim() || `${rule?.ruleName ?? ""} ${rule?.destinationName ?? ""}`.toLowerCase().includes(activitySearch.trim().toLowerCase());
   const activityRows = rule && ruleMatchesFilter && ruleMatchesSearch ? [rule] : [];
+  const allSplitItems = splitRuns.flatMap((run) => run.items.map((item) => ({ ...item, date: new Date(run.createdAt) })));
+  const splitRows = allSplitItems.filter((item) =>
+    (activityFilter === "all" || (activityFilter === "wallets" ? item.destinationType === "wallet" : item.destinationType === "beneficiary"))
+    && (!activitySearch.trim() || `${item.ruleName} ${item.destinationName}`.toLowerCase().includes(activitySearch.trim().toLowerCase())));
+  const hasSplits = allSplitItems.length > 0;
+  const salaryHasMoney = BigInt(accounts?.collectionBalanceKobo ?? "0") > BigInt(0);
   const walletAccent = WALLET_ACCENTS[wallet?.accentColor ?? ""] ?? WALLET_ACCENTS.Blue;
   const walletIcon = wallet?.category === "Travel" ? "airplane" : wallet?.category === "Emergency" ? "health" : "wallet";
   const notification = setupComplete ? "Your salary partition preferences are saved and ready for your next payday." : "Welcome to Paysplit your next step is to complete onboarding.";
@@ -349,7 +391,7 @@ export default function Dashboard() {
             </MetricCard>
             <MetricCard title="Expected Next Split Run" value={payday ? shortDate(payday) : "–"} onOpen={openSetup}>
               <p className="text-[#555653]">Fund Status:</p>
-              <span className="rounded-[20px] bg-[#f7eded] px-1.5 py-1 text-xs font-medium leading-[1.4] text-[#af4b4b]">Unavailable</span>
+              <span className={`rounded-[20px] px-1.5 py-1 text-xs font-medium leading-[1.4] ${salaryHasMoney ? "bg-[#edf7ee] text-[#11b01e]" : "bg-[#f7eded] text-[#af4b4b]"}`}>{salaryHasMoney ? "Available" : "Unavailable"}</span>
             </MetricCard>
             </div>
           </div>
@@ -425,7 +467,19 @@ export default function Dashboard() {
                     <p className="w-[95px] shrink-0">Status</p>
                     <p className="min-w-0 flex-1">Amount</p>
                   </div>
-                  {activityRows.length ? activityRows.map((row) => (
+                  {hasSplits && splitRows.length ? splitRows.slice(0, 8).map((row) => (
+                    <div key={row.id} className="flex h-[50px] items-center gap-7 border-b border-[#e4e4e4] px-[14px] text-sm">
+                      <i className="size-[14px] shrink-0 rounded-[3px] border border-[#e4e4e4] bg-white" />
+                      <div className="flex w-[253px] shrink-0 items-center gap-[14px]">
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-[3px] bg-[#33a7f50d]"><Icon name="split-icon" size={14} /></span>
+                        <p className="truncate">{row.ruleName} · {row.destinationName}</p>
+                      </div>
+                      <div className="w-[117px] shrink-0"><span className="inline-block max-w-full truncate rounded-lg border border-[#e4e4e4] bg-[#f9f9f9] px-3 py-[5px] leading-none text-black">{row.category}</span></div>
+                      <p className="w-[94px] shrink-0 whitespace-nowrap">{shortDate(row.date)}</p>
+                      <div className="w-[95px] shrink-0"><span title={row.reason ? SKIP_REASONS[row.reason] ?? row.reason : undefined} className={`rounded-[20px] px-1.5 py-1 text-xs font-medium leading-[1.4] ${SPLIT_STATUS[row.status].className}`}>{SPLIT_STATUS[row.status].label}</span></div>
+                      <p className={`min-w-0 flex-1 font-medium ${row.status === "completed" || row.status === "pending" ? "text-[#33a7f5]" : "text-[#7c7c7c]"}`}>{row.status === "skipped" ? "–" : `${row.destinationType === "wallet" ? "+" : "-"}${formatKobo(row.amountKobo)}`}</p>
+                    </div>
+                  )) : !hasSplits && activityRows.length ? activityRows.map((row) => (
                     <div key={row.ruleName} className="flex h-[50px] items-center gap-7 border-b border-[#e4e4e4] px-[14px] text-sm">
                       <i className="size-[14px] shrink-0 rounded-[3px] border border-[#e4e4e4] bg-white" />
                       <div className="flex w-[253px] shrink-0 items-center gap-[14px]">
@@ -447,7 +501,8 @@ export default function Dashboard() {
                 </div>
               </div>
               <div className="flex w-full items-center justify-between px-2.5 py-1.5 text-sm">
-                <p className="text-[#7c7c7c]">Showing {activityRows.length} of {rule ? 1 : 0} activity entries</p>
+                <p className="text-[#7c7c7c]">{splitMessage || (hasSplits ? `Showing ${Math.min(8, splitRows.length)} of ${allSplitItems.length} activity entries` : `Showing ${activityRows.length} of ${rule ? 1 : 0} activity entries`)}</p>
+                {salaryHasMoney && <button type="button" onClick={runSplit} disabled={splitting} className="rounded-lg border border-[#e4e4e4] bg-white px-3 py-1.5 text-black disabled:opacity-60">{splitting ? "Splitting..." : "Run split now"}</button>}
                 <a href="#" className="flex items-center text-[#33a7f5]">View Full Ledger<Icon name="arrow-right-blue-18" size={18} /></a>
               </div>
             </section>

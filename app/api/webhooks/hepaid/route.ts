@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { syncPayInsForWallet } from "@/lib/collection";
+import { refreshTransfer, syncAndSplitForWallet } from "@/lib/collection";
 import { sql } from "@/lib/db";
 import { verifyWebhookSignature } from "@/lib/hepaid";
 
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   if (!verifyWebhookSignature(rawBody, request.headers.get("hepaid-signature"), secret)) {
     return NextResponse.json({ error: "Invalid signature." }, { status: 401 });
   }
-  let event: { id?: unknown; type?: unknown; data?: { wallet?: { reference?: unknown } } };
+  let event: { id?: unknown; type?: unknown; data?: { reference?: unknown; wallet?: { reference?: unknown } } };
   try {
     event = JSON.parse(rawBody);
   } catch {
@@ -22,7 +22,8 @@ export async function POST(request: Request) {
   try {
     const reference = event.data?.wallet?.reference;
     // The event is only a prompt: amounts come from HePaid's statement, and a repeat records nothing new.
-    if (event.type === "wallet.credited" && typeof reference === "string") await syncPayInsForWallet(reference);
+    if (event.type === "wallet.credited" && typeof reference === "string") await syncAndSplitForWallet(reference);
+    if (event.type.startsWith("transfer.") && typeof event.data?.reference === "string") await refreshTransfer(event.data.reference);
     await sql`INSERT INTO webhook_events (provider, event_id, event_type) VALUES ('hepaid', ${event.id}, ${event.type}) ON CONFLICT DO NOTHING`;
     return NextResponse.json({ ok: true });
   } catch {

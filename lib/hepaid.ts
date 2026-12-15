@@ -33,14 +33,14 @@ export class HepaidError extends Error {
   }
 }
 
-async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function request<T>(method: "GET" | "POST", path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
   const key = process.env.HEPAID_SECRET_KEY;
   if (!key) throw new HepaidError("not_configured", "HEPAID_SECRET_KEY is not set.", 500);
   const response = await fetch(`${process.env.HEPAID_BASE_URL || DEFAULT_BASE_URL}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${key}`,
-      ...(method === "POST" ? { "Content-Type": "application/json", "Idempotency-Key": randomUUID() } : {}),
+      ...(method === "POST" ? { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey ?? randomUUID() } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
@@ -70,6 +70,30 @@ export async function createWallet(input: { reference: string; customer: { email
 
 export async function listWalletMovements(reference: string, page: number, pageSize = 100) {
   return request<{ items: HepaidMovement[]; totalCount: number }>("GET", `/wallets/${encodeURIComponent(reference)}/transactions?page=${page}&pageSize=${pageSize}`);
+}
+
+export type HepaidTransfer = { id: string; reference: string; status: "Pending" | "Processing" | "Succeeded" | "Failed" | "Reversed"; amount: number; fee: number; failureReason: string | null };
+
+export async function resolveBankAccount(bankCode: string, accountNumber: string) {
+  const query = new URLSearchParams({ currency: "NGN", bankCode, accountNumber });
+  return request<{ accountName: string }>("GET", `/banks/resolve?${query}`);
+}
+
+/**
+ * Withdraws from the customer's wallet to a bank account. The reference doubles
+ * as the idempotency key, so sending the same transfer again never pays twice.
+ */
+export function createTransfer(input: { reference: string; amountKobo: bigint; sourceWallet: string; narration: string; recipient: { bankCode: string; accountNumber: string; accountName: string } }) {
+  return request<HepaidTransfer>(
+    "POST",
+    "/transfers",
+    { reference: input.reference, amount: Number(input.amountKobo), currency: "NGN", recipient: input.recipient, narration: input.narration, sourceWallet: input.sourceWallet },
+    input.reference,
+  );
+}
+
+export function getTransfer(reference: string) {
+  return request<HepaidTransfer>("GET", `/transfers/${encodeURIComponent(reference)}`);
 }
 
 /** Checks `HePaid-Signature: t=<unix seconds>,v1=<hex hmac of "{t}.{raw body}">`. */
