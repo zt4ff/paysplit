@@ -6,6 +6,7 @@ import { Arimo, Inter } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
 import SetupChecklistModal, { type SetupState } from "@/app/components/setup-checklist-modal";
 
+type AccountsResponse = { collectionBalanceKobo: string; walletsBalanceKobo: string; wallets: { balanceKobo: string }[] };
 type SetupResponse = { user: { firstName: string; lastName: string }; setup: SetupState | null };
 type ActivityFilter = "all" | "wallets" | "beneficiaries";
 
@@ -51,6 +52,11 @@ function Icon({ name, size, className = "" }: { name: string; size: number; clas
 
 function formatNaira(amount: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount || 0);
+}
+
+function formatKobo(kobo: string | undefined) {
+  const naira = Number(kobo ?? 0) / 100;
+  return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: Number.isInteger(naira) ? 0 : 2, maximumFractionDigits: 2 }).format(naira);
 }
 
 function formatPercent(value: number) {
@@ -181,6 +187,7 @@ export default function Dashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [setup, setSetup] = useState<SetupState | null>(null);
+  const [accounts, setAccounts] = useState<AccountsResponse | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [now, setNow] = useState<Date | null>(null);
@@ -204,6 +211,9 @@ export default function Dashboard() {
       setFirstName(data.user?.firstName || "");
       setLastName(data.user?.lastName || "");
       setSetup(data.setup);
+      const accountsResponse = await fetch("/api/accounts", { cache: "no-store" });
+      if (!accountsResponse.ok) throw new Error("We could not load your balances.");
+      setAccounts(await accountsResponse.json());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "We could not load your dashboard.");
     } finally {
@@ -309,7 +319,7 @@ export default function Dashboard() {
               <p className="text-base leading-none">Salary Account Balance</p>
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-3">
-                  <p className={`${arimo.className} text-[40px] font-bold leading-none sm:text-[50px]`}>{balanceHidden ? "₦••••••" : setupComplete ? formatNaira(monthlySalary) : "₦0.00"}</p>
+                  <p className={`${arimo.className} text-[40px] font-bold leading-none sm:text-[50px]`}>{balanceHidden ? "₦••••••" : accounts && accounts.collectionBalanceKobo !== "0" ? formatKobo(accounts.collectionBalanceKobo) : "₦0.00"}</p>
                   <button type="button" aria-label={balanceHidden ? "Show balance" : "Hide balance"} aria-pressed={balanceHidden} onClick={() => setBalanceHidden((hidden) => !hidden)} className={balanceHidden ? "opacity-50" : ""}><Icon name="eye" size={34} /></button>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-sm leading-none">
@@ -323,7 +333,7 @@ export default function Dashboard() {
               <p className="text-[#555653]">{rule ? "1 Split running" : "No set rule"}</p>
               {rule && <p className="flex items-center gap-1 text-[#11b01e]"><Icon name="arrow-up" size={15} />{formatPercent(allocatedPercent)} of Salary</p>}
             </MetricCard>
-            <MetricCard title="Total in Wallets" value={money(walletBalance)} onOpen={openSetup}>
+            <MetricCard title="Total in Wallets" value={setupComplete ? formatKobo(accounts?.walletsBalanceKobo) : zero} onOpen={openSetup}>
               <p className="text-[#555653]">Active wallets</p>
               <p className="truncate text-black">{wallet ? "1 Target wallet" : "No wallet created"}</p>
             </MetricCard>
@@ -446,7 +456,7 @@ export default function Dashboard() {
                       <span className="text-xs leading-none text-[#555653]">{wallet.category}</span>
                     </span>
                   </div>
-                  <p className="shrink-0 text-lg leading-none">{formatNaira(walletBalance)}</p>
+                  <p className="shrink-0 text-lg leading-none">{formatKobo(accounts?.wallets[0]?.balanceKobo)}</p>
                 </div>
               ) : (
                 <div className="flex h-[189px] w-full flex-col items-center justify-center">
