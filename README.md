@@ -4,6 +4,8 @@ PaySplit gives each user a dedicated salary account. When salary lands in it, Pa
 
 Live: https://paysplit-theta.vercel.app
 
+Demo video: [PaySplit-Live-Inbox-and-Payment.mp4](PaySplit-Live-Inbox-and-Payment.mp4)
+
 ## What it does
 
 - **Accounts** - sign up with email verification, sign in, change name and password, sign out other devices.
