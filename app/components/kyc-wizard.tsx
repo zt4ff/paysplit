@@ -389,7 +389,7 @@ export default function KycWizard() {
               <p className="mx-auto mt-1.5 max-w-[320px] text-xs leading-relaxed text-[#7d858c]">Your profile, demo identity, and simulated liveness checks are complete.</p>
             </div>
             <div className="p-5">
-              <button type="button" onClick={() => setApprovedOpen(false)} className={primaryButton}>Continue to Setup Checklist</button>
+              <button type="button" onClick={() => router.push("/dashboard?setup=1")} className={primaryButton}>Continue to Setup Checklist</button>
             </div>
           </section>
         </div>
