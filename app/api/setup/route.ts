@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { syncSetupAccounts } from "@/lib/accounts";
 import { sql } from "@/lib/db";
+import { nairaToKobo, percentToBasisPoints } from "@/lib/money";
 import { isSetupStep, nextSetupStep, SETUP_BANKS, SETUP_CATEGORIES, SETUP_STEPS, type SetupStep } from "@/lib/setup-config";
 import { readSetupRow, recordSetupEvent, setupFormData, setupUnauthorized, signedInSetupUser, type SetupRow } from "@/lib/setup-server";
 
@@ -13,7 +15,16 @@ function isDatabaseConnectionError(error: unknown): boolean {
   return ["CONNECTION_CLOSED", "CONNECTION_DESTROYED", "CONNECTION_ENDED", "CONNECT_TIMEOUT", "QUERY_TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(code);
 }
 
-function validateStep(step: SetupStep, value: unknown, existingData: Record<string, unknown>): { data?: Record<string, unknown>; error?: string } {
+function converts(convert: (value: number) => unknown, value: number) {
+  try {
+    convert(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validateStep(step: SetupStep, value: unknown, existingData: Record<string, unknown>): { data?: Record<string, unknown>; accountNumber?: string; error?: string } {
   const data = jsonObject(value);
   if (!data) return { error: "Enter the required setup details." };
 
@@ -38,7 +49,7 @@ function validateStep(step: SetupStep, value: unknown, existingData: Record<stri
     if (typeof category !== "string" || !(SETUP_CATEGORIES as readonly string[]).includes(category)) return { error: "Choose a wallet category." };
     if (typeof accentColor !== "string" || !["Green", "Blue", "Purple", "Orange"].includes(accentColor)) return { error: "Choose an accent color." };
     if (noTargetAmount && targetAmount !== 0) return { error: "No targeted amount must be saved as zero." };
-    if (!noTargetAmount && (typeof targetAmount !== "number" || !Number.isFinite(targetAmount) || targetAmount <= 0)) return { error: "Enter a valid budget target or choose no targeted amount." };
+    if (!noTargetAmount && (typeof targetAmount !== "number" || !Number.isFinite(targetAmount) || targetAmount <= 0 || !converts(nairaToKobo, targetAmount))) return { error: "Enter a valid budget target or choose no targeted amount." };
     return { data: { wallet: { walletName, category, budgetTargetAmount: targetAmount, noTargetAmount, accentColor } } };
   }
 
@@ -53,7 +64,7 @@ function validateStep(step: SetupStep, value: unknown, existingData: Record<stri
     if (narration.length > 100) return { error: "Keep the payment narration under 100 characters." };
 
     if (/^\d{10}$/.test(accountNumber)) {
-      return { data: { recipient: {
+      return { accountNumber, data: { recipient: {
         bankName,
         maskedAccountNumber: `••••••${accountNumber.slice(-4)}`,
         accountName: "Ali Dabbs",
@@ -83,6 +94,7 @@ function validateStep(step: SetupStep, value: unknown, existingData: Record<stri
   if (typeof allocationValue !== "number" || !Number.isFinite(allocationValue)) return { error: "Enter a valid allocation value." };
   if (allocationMethod === "percentage" && (allocationValue < 0 || allocationValue > 100)) return { error: "Percentage allocation must be between 0 and 100%." };
   if (allocationMethod === "fixed_amount" && allocationValue <= 0) return { error: "Enter a positive fixed allocation amount." };
+  if (!converts(allocationMethod === "percentage" ? percentToBasisPoints : nairaToKobo, allocationValue)) return { error: "Enter an allocation value with at most two decimal places." };
 
   const wallet = jsonObject(existingData.wallet);
   const savedRecipient = jsonObject(existingData.recipient);
@@ -186,6 +198,7 @@ export async function POST(request: Request) {
         RETURNING user_id, form_data, completed_steps, skipped_steps, current_step, setup_status, updated_at
       `;
       await recordSetupEvent(transaction, user.id, step, eventAction);
+      if (action !== "skip") await syncSetupAccounts(transaction, user.id, formData, validated.accountNumber);
       return updated;
     });
 
