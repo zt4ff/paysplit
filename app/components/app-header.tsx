@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import NotificationBell from "@/app/components/notification-bell";
 import ProfileMenu from "@/app/components/profile-menu";
 
 export const NAV_ITEMS = [
@@ -24,7 +25,7 @@ export default function AppHeader({ active, firstName }: { active: (typeof NAV_I
       </nav>
       <div className="flex items-center justify-end gap-3 lg:w-[216px]">
         <button type="button" aria-label="Search" className="hidden size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9] sm:flex"><Icon name="search" size={20} /></button>
-        <button type="button" aria-label="Notifications" className="hidden size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9] sm:flex"><Icon name="notification" size={20} /></button>
+        <NotificationBell />
         <ProfileMenu firstName={firstName} />
       </div>
     </header>

@@ -3,12 +3,12 @@ import { DestinationError } from "./destinations.ts";
 
 type Row = {
   first_name: string; last_name: string; email: string; created_at: Date; country_code: string | null; phone_e164: string | null;
-  profile_status: string | null; identity_status: string | null; liveness_status: string | null; kyc_status: string | null; sessions: number;
+  profile_status: string | null; identity_status: string | null; liveness_status: string | null; kyc_status: string | null; sessions: number; email_notifications: boolean;
 };
 
 export async function loadProfile(sql: Sql, userId: string) {
   const [row] = await sql<Row[]>`
-    SELECT u.first_name, u.last_name, u.email, u.created_at, k.country_code, k.phone_e164, k.profile_status, k.identity_status, k.liveness_status, k.kyc_status,
+    SELECT u.first_name, u.last_name, u.email, u.created_at, u.email_notifications, k.country_code, k.phone_e164, k.profile_status, k.identity_status, k.liveness_status, k.kyc_status,
       (SELECT COUNT(*)::int FROM auth_sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS sessions
     FROM users u LEFT JOIN kyc_onboarding k ON k.user_id = u.id
     WHERE u.id = ${userId}
@@ -19,7 +19,7 @@ export async function loadProfile(sql: Sql, userId: string) {
     firstName: row.first_name, lastName: row.last_name, email: row.email, memberSince: row.created_at,
     countryCode: row.country_code, phone: row.phone_e164,
     kycStatus: verified ? "completed" as const : row.kyc_status === "failed" ? "failed" as const : "incomplete" as const,
-    activeSessions: row.sessions,
+    activeSessions: row.sessions, emailNotifications: row.email_notifications,
   };
 }
 

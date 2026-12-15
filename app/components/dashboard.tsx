@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Arimo, Inter } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
 import AppHeader, { Icon } from "@/app/components/app-header";
+import { loadNotifications, type AppNotification } from "@/app/components/notification-bell";
 import AccountDetailsModal, { type CollectionAccount } from "@/app/components/account-details-modal";
 import SetupChecklistModal, { type SetupState } from "@/app/components/setup-checklist-modal";
 
@@ -114,7 +115,7 @@ function NotificationCard({ message, className, style, onView }: { message: stri
         <span className="flex items-center gap-2 text-white"><Icon name="notification-white" size={14} />Notification</span>
         {onView ? <button type="button" onClick={onView} className="flex items-center gap-2 text-[#33a7f5]">View<Icon name="arrow-right-blue-14" size={14} /></button> : <span className="flex items-center gap-2 text-[#33a7f5]">View<Icon name="arrow-right-blue-14" size={14} /></span>}
       </div>
-      <p className="text-lg leading-[27px] text-white">{message}</p>
+      <p className="line-clamp-3 text-lg leading-[27px] text-white">{message}</p>
     </div>
   );
 }
@@ -238,6 +239,7 @@ export default function Dashboard() {
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [activitySearch, setActivitySearch] = useState("");
+  const [latest, setLatest] = useState<AppNotification | null>(null);
   const [cashFlow, setCashFlow] = useState<CashFlow | null>(null);
   const [splitRuns, setSplitRuns] = useState<SplitRun[]>([]);
   const [splitting, setSplitting] = useState(false);
@@ -266,6 +268,7 @@ export default function Dashboard() {
       const accountsResponse = await fetch("/api/accounts", { cache: "no-store" });
       if (!accountsResponse.ok) throw new Error("We could not load your balances.");
       setAccounts(await accountsResponse.json());
+      setLatest((await loadNotifications())?.notifications[0] ?? null);
       const analyticsResponse = await fetch("/api/analytics", { cache: "no-store" });
       if (analyticsResponse.ok) setCashFlow(await analyticsResponse.json());
       const splitsResponse = await fetch("/api/splits", { cache: "no-store" });
@@ -324,7 +327,7 @@ export default function Dashboard() {
   const salaryHasMoney = BigInt(accounts?.collectionBalanceKobo ?? "0") > BigInt(0);
   const walletAccent = WALLET_ACCENTS[wallet?.accentColor ?? ""] ?? WALLET_ACCENTS.Blue;
   const walletIcon = wallet?.category === "Travel" ? "airplane" : wallet?.category === "Emergency" ? "health" : "wallet";
-  const notification = setupComplete ? "Your salary partition preferences are saved and ready for your next payday." : "Welcome to Paysplit your next step is to complete onboarding.";
+  const notification = latest ? `${latest.title}. ${latest.body}` : setupComplete ? "Your salary partition preferences are saved and ready for your next payday." : "Welcome to Paysplit your next step is to complete onboarding.";
   const openSetup = () => setModalOpen(true);
 
   function closeModal() {
@@ -340,7 +343,7 @@ export default function Dashboard() {
         <div className="absolute left-[calc(50%+72.5px)] top-[98px] hidden h-[415px] w-[469px] -translate-x-1/2 lg:block">
           <div aria-hidden="true" className="absolute left-[71.87px] top-[128.27px] flex h-[346px] w-[352px] items-center justify-center"><NotificationCard message={notification} className="flex-none rotate-[4.21deg] opacity-15" style={{ backgroundImage: cardBackground(0.55, "rgba(0,0,0,0.24)") }} /></div>
           <div aria-hidden="true" className="absolute left-[34.5px] top-[47.33px] flex h-[340px] w-[346px] items-center justify-center"><NotificationCard message={notification} className="flex-none rotate-[3.1deg] opacity-35" style={{ backgroundImage: cardBackground(0.55, "#000") }} /></div>
-          <NotificationCard message={notification} className="absolute left-0 top-0" style={{ backgroundImage: cardBackground(0.23, "#000") }} onView={openSetup} />
+          <NotificationCard message={notification} className="absolute left-0 top-0" style={{ backgroundImage: cardBackground(0.23, "#000") }} onView={latest ? () => router.push(latest.href) : openSetup} />
         </div>
         <div className="relative flex w-full flex-wrap items-end justify-between gap-5">
           <div className="flex flex-col gap-3">

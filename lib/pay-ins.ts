@@ -1,5 +1,6 @@
 import type { Sql } from "postgres";
 import type { HepaidMovement } from "./hepaid.ts";
+import { naira, notify } from "./notifications.ts";
 import { postLedgerTransaction, systemLedgerAccountId } from "./ledger.ts";
 
 /**
@@ -39,6 +40,12 @@ export async function recordTopUps(sql: Sql, userId: string, movements: HepaidMo
         ON CONFLICT (provider_movement_id) DO NOTHING
         RETURNING id
       `;
+      if (row) {
+        await notify(transaction, {
+          userId, kind: "pay_in_received", dedupeKey: `pay-in:${row.id}`, title: "Money received",
+          body: `${naira(amount)} was paid into your salary account${movement.sender?.accountName ? ` by ${movement.sender.accountName}` : ""}.`,
+        });
+      }
       return Boolean(row);
     });
     if (created) recorded += 1;
