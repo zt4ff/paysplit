@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { isSetupStep, nextSetupStep, SETUP_BANKS, SETUP_CATEGORIES, SETUP_STEPS, type SetupStep } from "@/lib/setup-config";
-import { readSetupRow, recordSetupEvent, setupUnauthorized, signedInSetupUser, type SetupRow } from "@/lib/setup-server";
+import { readSetupRow, recordSetupEvent, setupFormData, setupUnauthorized, signedInSetupUser, type SetupRow } from "@/lib/setup-server";
 
 function jsonObject(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -10,7 +10,7 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
 function isDatabaseConnectionError(error: unknown): boolean {
   if (error === null || typeof error !== "object") return false;
   const code = "code" in error && typeof error.code === "string" ? error.code : "";
-  return ["CONNECTION_CLOSED", "CONNECTION_DESTROYED", "CONNECTION_ENDED", "CONNECT_TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(code);
+  return ["CONNECTION_CLOSED", "CONNECTION_DESTROYED", "CONNECTION_ENDED", "CONNECT_TIMEOUT", "QUERY_TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(code);
 }
 
 function validateStep(step: SetupStep, value: unknown, existingData: Record<string, unknown>): { data?: Record<string, unknown>; error?: string } {
@@ -101,7 +101,7 @@ export async function GET() {
     return NextResponse.json({
       user: { firstName: user.first_name, lastName: user.last_name },
       setup: setup ? {
-        formData: setup.form_data,
+        formData: setupFormData(setup.form_data),
         completedSteps: setup.completed_steps,
         skippedSteps: setup.skipped_steps,
         currentStep: setup.current_step,
@@ -129,6 +129,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Use the final action to complete split rules." }, { status: 400 });
     }
 
+    const eventAction = action === "finish" ? "completed" : action === "skip" ? "skipped" : action === "open" ? "reopened" : "saved";
     const setupRow = await sql.begin(async (transaction) => {
       await transaction`INSERT INTO setup_checklist (user_id) VALUES (${user.id}) ON CONFLICT (user_id) DO NOTHING`;
       const [current] = await transaction<SetupRow[]>`
@@ -149,18 +150,20 @@ export async function POST(request: Request) {
           WHERE user_id = ${user.id}
           RETURNING user_id, form_data, completed_steps, skipped_steps, current_step, setup_status, updated_at
         `;
+        await recordSetupEvent(transaction, user.id, step, eventAction);
         return updated;
       }
 
       if (step !== current.current_step) throw new Error("Open the selected setup step before changing it.");
       if (action === "skip" && step === "rules") throw new Error("The final split rule must be completed.");
-      const validated = validateStep(step, body.data, current.form_data);
+      const existingData = setupFormData(current.form_data);
+      const validated = validateStep(step, body.data, existingData);
       if (action !== "skip" && validated.error) throw new Error(validated.error);
       if (action === "finish" && SETUP_STEPS.slice(0, -1).some((prior) => !current.completed_steps.includes(prior))) {
         throw new Error("Complete each setup section before completing salary rules.");
       }
 
-      const formData = action === "skip" ? current.form_data : { ...current.form_data, ...validated.data };
+      const formData = action === "skip" ? existingData : { ...existingData, ...validated.data };
       const completedSteps = action === "skip"
         ? current.completed_steps.filter((item) => item !== step)
         : Array.from(new Set([...current.completed_steps, step]));
@@ -173,7 +176,7 @@ export async function POST(request: Request) {
 
       const [updated] = await transaction<SetupRow[]>`
         UPDATE setup_checklist
-        SET form_data = ${JSON.stringify(formData)}::jsonb,
+        SET form_data = ${JSON.stringify(formData)}::text::jsonb,
             completed_steps = ${completedSteps},
             skipped_steps = ${skippedSteps},
             current_step = ${nextStep},
@@ -182,14 +185,13 @@ export async function POST(request: Request) {
         WHERE user_id = ${user.id}
         RETURNING user_id, form_data, completed_steps, skipped_steps, current_step, setup_status, updated_at
       `;
+      await recordSetupEvent(transaction, user.id, step, eventAction);
       return updated;
     });
 
-    const eventAction = action === "finish" ? "completed" : action === "skip" ? "skipped" : action === "open" ? "reopened" : "saved";
-    await recordSetupEvent(user.id, step, eventAction);
     return NextResponse.json({
       setup: {
-        formData: setupRow.form_data,
+        formData: setupFormData(setupRow.form_data),
         completedSteps: setupRow.completed_steps,
         skippedSteps: setupRow.skipped_steps,
         currentStep: setupRow.current_step,
@@ -199,7 +201,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (isDatabaseConnectionError(error)) {
-      return NextResponse.json({ error: "The database connection was interrupted. Please try again." }, { status: 503 });
+      return NextResponse.json({ error: "The database connection was interrupted. Reload your setup progress before trying again." }, { status: 503 });
     }
     const message = error instanceof Error ? error.message : "We could not save your setup progress.";
     const isConflict = message.startsWith("Open the selected") || message.startsWith("Complete the earlier") || message.startsWith("A completed setup");
