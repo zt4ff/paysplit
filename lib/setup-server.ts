@@ -1,4 +1,5 @@
 import "server-only";
+import type { TransactionSql } from "postgres";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, sessionUser } from "@/lib/auth";
@@ -7,7 +8,7 @@ import type { SetupStep } from "@/lib/setup-config";
 
 export type SetupRow = {
   user_id: string;
-  form_data: Record<string, unknown>;
+  form_data: Record<string, unknown> | string;
   completed_steps: SetupStep[];
   skipped_steps: SetupStep[];
   current_step: SetupStep;
@@ -32,6 +33,19 @@ export async function readSetupRow(userId: string) {
   return row ?? null;
 }
 
-export async function recordSetupEvent(userId: string, step: SetupStep, action: "saved" | "skipped" | "completed" | "reopened") {
-  await sql`INSERT INTO setup_events (user_id, step, action) VALUES (${userId}, ${step}, ${action})`;
+export function setupFormData(value: SetupRow["form_data"]): Record<string, unknown> {
+  if (typeof value !== "string") return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    return {};
+  }
+  return {};
+}
+
+export async function recordSetupEvent(transaction: TransactionSql, userId: string, step: SetupStep, action: "saved" | "skipped" | "completed" | "reopened") {
+  await transaction`INSERT INTO setup_events (user_id, step, action) VALUES (${userId}, ${step}, ${action})`;
 }
