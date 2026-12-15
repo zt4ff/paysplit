@@ -9,7 +9,7 @@
     "lint": "eslint",
     "db:migrate": "node --env-file=.env scripts/migrate-auth.mjs",
     "db:migrate:auth": "node --env-file=.env scripts/migrate-auth.mjs",
-    "test": "node --test scripts/*.test.mjs"
+    "test": "node --test --test-concurrency=1 scripts/*.test.mjs"
   },
   "dependencies": {
     "next": "16.5.1",
