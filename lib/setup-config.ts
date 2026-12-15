@@ -1,13 +1,16 @@
-export const SETUP_STEPS = ["income", "wallets", "recipients", "rules", "review"] as const;
+export const SETUP_STEPS = ["income", "wallets", "recipients", "rules"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 export const SETUP_STEP_LABELS: Record<SetupStep, string> = {
   income: "Salary Info",
-  wallets: "Savings Pocket",
-  recipients: "Beneficiaries",
+  wallets: "Savings Vault",
+  recipients: "Beneficiary",
   rules: "Split Strategy",
-  review: "Activate",
 };
+
+export const SETUP_CATEGORIES = ["Emergency", "Savings", "Investment", "Travel", "Education", "Other"] as const;
+export const SETUP_BANKS = ["Access Bank", "First Bank", "GTBank", "UBA", "Zenith Bank"] as const;
+export const SETUP_ACCENT_COLORS = ["Green", "Blue", "Purple", "Orange"] as const;
 
 export function isSetupStep(value: unknown): value is SetupStep {
   return typeof value === "string" && (SETUP_STEPS as readonly string[]).includes(value);

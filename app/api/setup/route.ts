@@ -1,68 +1,88 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
-import { isSetupStep, nextSetupStep, SETUP_STEPS, type SetupStep } from "@/lib/setup-config";
+import { isSetupStep, nextSetupStep, SETUP_BANKS, SETUP_CATEGORIES, SETUP_STEPS, type SetupStep } from "@/lib/setup-config";
 import { readSetupRow, recordSetupEvent, setupUnauthorized, signedInSetupUser, type SetupRow } from "@/lib/setup-server";
 
 function jsonObject(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-function validateStep(step: SetupStep, value: unknown): { data?: Record<string, unknown>; error?: string } {
+function validateStep(step: SetupStep, value: unknown, existingData: Record<string, unknown>): { data?: Record<string, unknown>; error?: string } {
   const data = jsonObject(value);
   if (!data) return { error: "Enter the required setup details." };
 
   if (step === "income") {
     const employer = typeof data.employer === "string" ? data.employer.trim() : "";
-    const salary = data.salaryAmount;
+    const salaryAmount = data.salaryAmount;
     const payday = Number(data.payday);
     if (employer.length < 2 || employer.length > 120) return { error: "Enter your employer name." };
-    if (typeof salary !== "number" || !Number.isFinite(salary)) return { error: "Enter a monthly salary as a number." };
+    if (typeof salaryAmount !== "number" || !Number.isFinite(salaryAmount)) return { error: "Enter a monthly salary as a number." };
     if (!Number.isInteger(payday) || payday < 1 || payday > 31) return { error: "Choose a valid payday." };
-    return { data: { employer, salaryAmount: salary, payday } };
+    return { data: { income: { employer, salaryAmount, payday } } };
   }
 
   if (step === "wallets") {
-    if (!Array.isArray(data.wallets) || data.wallets.length < 1 || data.wallets.length > 10) return { error: "Choose at least one valid savings pocket." };
-    const wallets = data.wallets.map((item) => {
-      const entry = jsonObject(item);
-      return entry && typeof entry.name === "string" && typeof entry.allocation === "number"
-        ? { name: entry.name.trim(), allocation: entry.allocation }
-        : null;
-    });
-    if (wallets.some((wallet) => !wallet || wallet.name.length < 2 || wallet.name.length > 40 || !Number.isFinite(wallet.allocation) || wallet.allocation < 1 || wallet.allocation > 100)) {
-      return { error: "Each selected pocket needs a name and an allocation from 1% to 100%." };
-    }
-    const normalized = wallets as { name: string; allocation: number }[];
-    if (normalized.reduce((sum, wallet) => sum + wallet.allocation, 0) > 100) return { error: "Pocket allocations cannot exceed 100% of your salary." };
-    return { data: { wallets: normalized } };
+    const wallet = jsonObject(data.wallet);
+    const walletName = typeof wallet?.walletName === "string" ? wallet.walletName.trim() : "";
+    const category = wallet?.category;
+    const accentColor = wallet?.accentColor;
+    const noTargetAmount = wallet?.noTargetAmount === true;
+    const targetAmount = wallet?.budgetTargetAmount;
+    if (walletName.length < 2 || walletName.length > 80) return { error: "Enter a wallet name." };
+    if (typeof category !== "string" || !(SETUP_CATEGORIES as readonly string[]).includes(category)) return { error: "Choose a wallet category." };
+    if (typeof accentColor !== "string" || !["Green", "Blue", "Purple", "Orange"].includes(accentColor)) return { error: "Choose an accent color." };
+    if (!noTargetAmount && (typeof targetAmount !== "number" || !Number.isFinite(targetAmount) || targetAmount <= 0)) return { error: "Enter a valid budget target or choose no targeted amount." };
+    return { data: { wallet: { walletName, category, budgetTargetAmount: noTargetAmount ? null : targetAmount, noTargetAmount, accentColor } } };
   }
 
   if (step === "recipients") {
-    if (!Array.isArray(data.recipients) || data.recipients.length < 1 || data.recipients.length > 10) return { error: "Add at least one beneficiary, up to 10." };
-    const recipients = data.recipients.map((item) => {
-      const entry = jsonObject(item);
-      return entry && typeof entry.name === "string" && typeof entry.destination === "string" && typeof entry.allocation === "number"
-        ? { name: entry.name.trim(), destination: entry.destination.trim(), allocation: entry.allocation }
-        : null;
-    });
-    if (recipients.some((recipient) => !recipient || recipient.name.length < 2 || recipient.name.length > 80 || recipient.destination.length < 2 || recipient.destination.length > 80 || !Number.isFinite(recipient.allocation) || recipient.allocation < 1 || recipient.allocation > 100)) {
-      return { error: "Each beneficiary needs a name, destination label, and allocation from 1% to 100%." };
+    const recipient = jsonObject(data.recipient);
+    const bankName = typeof recipient?.bankName === "string" ? recipient.bankName : "";
+    const category = recipient?.category;
+    const narration = typeof recipient?.narration === "string" ? recipient.narration.trim() : "";
+    const accountNumber = typeof recipient?.accountNumber === "string" ? recipient.accountNumber.trim() : "";
+    if (!(SETUP_BANKS as readonly string[]).includes(bankName)) return { error: "Choose a supported bank." };
+    if (typeof category !== "string" || !(SETUP_CATEGORIES as readonly string[]).includes(category)) return { error: "Choose a recipient category." };
+    if (narration.length > 100) return { error: "Keep the payment narration under 100 characters." };
+
+    if (/^\d{10}$/.test(accountNumber)) {
+      return { data: { recipient: {
+        bankName,
+        maskedAccountNumber: `••••••${accountNumber.slice(-4)}`,
+        accountName: "Ali Dabbs",
+        category,
+        narration,
+      } } };
     }
-    const normalized = recipients as { name: string; destination: string; allocation: number }[];
-    if (normalized.reduce((sum, recipient) => sum + recipient.allocation, 0) > 100) return { error: "Beneficiary allocations cannot exceed 100% of your salary." };
-    return { data: { recipients: normalized } };
+
+    const previous = jsonObject(existingData.recipient);
+    if (!accountNumber && previous?.bankName === bankName && previous?.category === category && typeof previous.accountName === "string" && typeof previous.maskedAccountNumber === "string") {
+      return { data: { recipient: { bankName, maskedAccountNumber: previous.maskedAccountNumber, accountName: previous.accountName, category, narration } } };
+    }
+    return { error: "Enter a valid 10-digit account number." };
   }
 
-  if (step === "rules") {
-    const timing = data.timing;
-    const remainder = data.remainder;
-    if (timing !== "payday" && timing !== "next_business_day") return { error: "Choose when your salary should be split." };
-    if (remainder !== "salary_account" && remainder !== "savings_pocket") return { error: "Choose where unallocated salary should go." };
-    return { data: { timing, remainder, emailNotifications: data.emailNotifications === true } };
-  }
+  const rules = jsonObject(data.rules);
+  const ruleName = typeof rules?.ruleName === "string" ? rules.ruleName.trim() : "";
+  const priority = Number(rules?.priority);
+  const destinationType = rules?.destinationType;
+  const destinationName = typeof rules?.destinationName === "string" ? rules.destinationName.trim() : "";
+  const allocationMethod = rules?.allocationMethod;
+  const allocationValue = rules?.allocationValue;
+  if (ruleName.length < 2 || ruleName.length > 80) return { error: "Enter a split rule name." };
+  if (!Number.isInteger(priority) || priority < 1 || priority > 1000) return { error: "Choose a valid rule priority." };
+  if (destinationType !== "wallet" && destinationType !== "beneficiary") return { error: "Choose a destination type." };
+  if (typeof allocationValue !== "number" || !Number.isFinite(allocationValue) || allocationValue <= 0) return { error: "Enter a valid allocation value." };
+  if (allocationMethod !== "fixed_amount" && allocationMethod !== "percentage") return { error: "Choose an allocation method." };
+  if (allocationMethod === "percentage" && allocationValue > 100) return { error: "A percentage allocation cannot exceed 100%." };
 
-  if (data.confirmed !== true) return { error: "Confirm these settings before activating your salary split." };
-  return { data: { confirmed: true } };
+  const wallet = jsonObject(existingData.wallet);
+  const savedRecipient = jsonObject(existingData.recipient);
+  const allowedDestination = destinationType === "wallet"
+    ? wallet?.walletName
+    : savedRecipient?.accountName;
+  if (typeof allowedDestination !== "string" || destinationName !== allowedDestination) return { error: "Select a saved wallet or verified beneficiary." };
+  return { data: { rules: { ruleName, priority, destinationType, destinationName, allocationMethod, allocationValue } } };
 }
 
 export async function GET() {
@@ -97,15 +117,12 @@ export async function POST(request: Request) {
     if (action !== "save" && action !== "skip" && action !== "finish" && action !== "open") {
       return NextResponse.json({ error: "That setup action is not valid." }, { status: 400 });
     }
-    if ((action === "finish" && step !== "review") || (action === "skip" && step === "review")) {
-      return NextResponse.json({ error: "That action is not available for this step." }, { status: 400 });
+    if ((action === "finish" && step !== "rules") || ((action === "skip" || action === "save") && step === "rules")) {
+      return NextResponse.json({ error: "Use the final action to complete split rules." }, { status: 400 });
     }
 
     const setupRow = await sql.begin(async (transaction) => {
-      await transaction`
-        INSERT INTO setup_checklist (user_id) VALUES (${user.id})
-        ON CONFLICT (user_id) DO NOTHING
-      `;
+      await transaction`INSERT INTO setup_checklist (user_id) VALUES (${user.id}) ON CONFLICT (user_id) DO NOTHING`;
       const [current] = await transaction<SetupRow[]>`
         SELECT user_id, form_data, completed_steps, skipped_steps, current_step, setup_status, updated_at
         FROM setup_checklist WHERE user_id = ${user.id} FOR UPDATE
@@ -128,28 +145,24 @@ export async function POST(request: Request) {
       }
 
       if (step !== current.current_step) throw new Error("Open the selected setup step before changing it.");
-
-      const validated = validateStep(step, body.data);
+      if (action === "skip" && step === "rules") throw new Error("The final split rule must be completed.");
+      const validated = validateStep(step, body.data, current.form_data);
       if (action !== "skip" && validated.error) throw new Error(validated.error);
       if (action === "finish" && SETUP_STEPS.slice(0, -1).some((prior) => !current.completed_steps.includes(prior))) {
-        throw new Error("Complete each setup section before activating your salary split.");
+        throw new Error("Complete each setup section before completing salary rules.");
       }
 
-      const formData = action === "skip" ? current.form_data : { ...current.form_data, [step]: validated.data };
-      const allocationTotal = ["wallets", "recipients"].reduce((total, key) => {
-        const section = jsonObject(formData[key]);
-        const entries = section?.[key] as { allocation?: unknown }[] | undefined;
-        return total + (Array.isArray(entries) ? entries.reduce((sum, entry) => sum + (typeof entry.allocation === "number" ? entry.allocation : 0), 0) : 0);
-      }, 0);
-      if (allocationTotal > 100) throw new Error("Combined wallet and beneficiary allocations cannot exceed 100% of your salary.");
-      const completedSteps = action === "finish" || action === "save"
-        ? Array.from(new Set([...current.completed_steps, step]))
-        : current.completed_steps.filter((item) => item !== step);
+      const formData = action === "skip" ? current.form_data : { ...current.form_data, ...validated.data };
+      const completedSteps = action === "skip"
+        ? current.completed_steps.filter((item) => item !== step)
+        : Array.from(new Set([...current.completed_steps, step]));
       const skippedSteps = action === "skip"
         ? Array.from(new Set([...current.skipped_steps, step]))
         : current.skipped_steps.filter((item) => item !== step);
       const nextStep = action === "finish" ? step : nextSetupStep(step);
-      const status = action === "finish" && skippedSteps.length === 0 ? "completed" : "incomplete";
+      const status = action === "finish" && skippedSteps.length === 0 && completedSteps.length === SETUP_STEPS.length ? "completed" : "incomplete";
+      if (action === "finish" && status !== "completed") throw new Error("Complete all setup sections before launching the dashboard.");
+
       const [updated] = await transaction<SetupRow[]>`
         UPDATE setup_checklist
         SET form_data = ${JSON.stringify(formData)}::jsonb,
@@ -179,7 +192,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "We could not save your setup progress.";
     const isConflict = message.startsWith("Open the selected") || message.startsWith("Complete the earlier") || message.startsWith("A completed setup");
-    const isValidation = ["Enter", "Choose", "Each", "Pocket", "Beneficiary", "Combined", "Confirm", "Complete"].some((prefix) => message.startsWith(prefix));
+    const isValidation = ["Enter", "Choose", "Each", "Pocket", "Beneficiary", "Combined", "Confirm", "Complete", "Select", "A percentage", "The final", "Use the final"].some((prefix) => message.startsWith(prefix));
     return NextResponse.json({ error: message }, { status: isConflict ? 409 : isValidation ? 400 : 500 });
   }
 }
