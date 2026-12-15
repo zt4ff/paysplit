@@ -1,13 +1,14 @@
 import postgres from "postgres";
 import { readFile, readdir } from "node:fs/promises";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL is required in .env");
+const migrationsConnectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
+if (!migrationsConnectionString) {
+  throw new Error("DIRECT_URL or DATABASE_URL is required in .env");
 }
 
 const migrationsUrl = new URL("../db/migrations/", import.meta.url);
 const migrations = (await readdir(migrationsUrl)).filter((name) => name.endsWith(".sql")).sort();
-const sql = postgres(process.env.DATABASE_URL, { max: 1, connect_timeout: 10 });
+const sql = postgres(migrationsConnectionString, { max: 1, connect_timeout: 10 });
 
 try {
   for (const file of migrations) {

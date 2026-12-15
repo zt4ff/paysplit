@@ -4,6 +4,10 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    preloadEntriesOnStart: false,
+    turbopackMemoryEviction: "full",
+  },
   turbopack: {
     rules: {
       "*.css": {

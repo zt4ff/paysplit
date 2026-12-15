@@ -7,6 +7,12 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
+function isDatabaseConnectionError(error: unknown): boolean {
+  if (error === null || typeof error !== "object") return false;
+  const code = "code" in error && typeof error.code === "string" ? error.code : "";
+  return ["CONNECTION_CLOSED", "CONNECTION_DESTROYED", "CONNECTION_ENDED", "CONNECT_TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(code);
+}
+
 function validateStep(step: SetupStep, value: unknown, existingData: Record<string, unknown>): { data?: Record<string, unknown>; error?: string } {
   const data = jsonObject(value);
   if (!data) return { error: "Enter the required setup details." };
@@ -31,8 +37,9 @@ function validateStep(step: SetupStep, value: unknown, existingData: Record<stri
     if (walletName.length < 2 || walletName.length > 80) return { error: "Enter a wallet name." };
     if (typeof category !== "string" || !(SETUP_CATEGORIES as readonly string[]).includes(category)) return { error: "Choose a wallet category." };
     if (typeof accentColor !== "string" || !["Green", "Blue", "Purple", "Orange"].includes(accentColor)) return { error: "Choose an accent color." };
+    if (noTargetAmount && targetAmount !== 0) return { error: "No targeted amount must be saved as zero." };
     if (!noTargetAmount && (typeof targetAmount !== "number" || !Number.isFinite(targetAmount) || targetAmount <= 0)) return { error: "Enter a valid budget target or choose no targeted amount." };
-    return { data: { wallet: { walletName, category, budgetTargetAmount: noTargetAmount ? null : targetAmount, noTargetAmount, accentColor } } };
+    return { data: { wallet: { walletName, category, budgetTargetAmount: targetAmount, noTargetAmount, accentColor } } };
   }
 
   if (step === "recipients") {
@@ -72,9 +79,10 @@ function validateStep(step: SetupStep, value: unknown, existingData: Record<stri
   if (ruleName.length < 2 || ruleName.length > 80) return { error: "Enter a split rule name." };
   if (!Number.isInteger(priority) || priority < 1 || priority > 1000) return { error: "Choose a valid rule priority." };
   if (destinationType !== "wallet" && destinationType !== "beneficiary") return { error: "Choose a destination type." };
-  if (typeof allocationValue !== "number" || !Number.isFinite(allocationValue) || allocationValue <= 0) return { error: "Enter a valid allocation value." };
   if (allocationMethod !== "fixed_amount" && allocationMethod !== "percentage") return { error: "Choose an allocation method." };
-  if (allocationMethod === "percentage" && allocationValue > 100) return { error: "A percentage allocation cannot exceed 100%." };
+  if (typeof allocationValue !== "number" || !Number.isFinite(allocationValue)) return { error: "Enter a valid allocation value." };
+  if (allocationMethod === "percentage" && (allocationValue < 0 || allocationValue > 100)) return { error: "Percentage allocation must be between 0 and 100%." };
+  if (allocationMethod === "fixed_amount" && allocationValue <= 0) return { error: "Enter a positive fixed allocation amount." };
 
   const wallet = jsonObject(existingData.wallet);
   const savedRecipient = jsonObject(existingData.recipient);
@@ -190,9 +198,12 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
+    if (isDatabaseConnectionError(error)) {
+      return NextResponse.json({ error: "The database connection was interrupted. Please try again." }, { status: 503 });
+    }
     const message = error instanceof Error ? error.message : "We could not save your setup progress.";
     const isConflict = message.startsWith("Open the selected") || message.startsWith("Complete the earlier") || message.startsWith("A completed setup");
-    const isValidation = ["Enter", "Choose", "Each", "Pocket", "Beneficiary", "Combined", "Confirm", "Complete", "Select", "A percentage", "The final", "Use the final"].some((prefix) => message.startsWith(prefix));
+    const isValidation = ["Enter", "Choose", "Each", "Pocket", "Beneficiary", "Combined", "Confirm", "Complete", "Select", "A percentage", "Percentage", "No targeted", "The final", "Use the final"].some((prefix) => message.startsWith(prefix));
     return NextResponse.json({ error: message }, { status: isConflict ? 409 : isValidation ? 400 : 500 });
   }
 }

@@ -76,7 +76,7 @@ export default function SetupChecklistModal({ initialSetup, onClose, onStateChan
   const [payday, setPayday] = useState(initialSetup?.formData.income ? String(initialSetup.formData.income.payday) : "");
   const [walletName, setWalletName] = useState(initialSetup?.formData.wallet?.walletName ?? "");
   const [walletCategory, setWalletCategory] = useState(initialSetup?.formData.wallet?.category ?? "Emergency");
-  const [budgetTargetAmount, setBudgetTargetAmount] = useState(initialSetup?.formData.wallet?.budgetTargetAmount == null ? "" : String(initialSetup.formData.wallet.budgetTargetAmount));
+  const [budgetTargetAmount, setBudgetTargetAmount] = useState(initialSetup?.formData.wallet?.noTargetAmount ? "0" : initialSetup?.formData.wallet?.budgetTargetAmount == null ? "" : String(initialSetup.formData.wallet.budgetTargetAmount));
   const [noTargetAmount, setNoTargetAmount] = useState(initialSetup?.formData.wallet?.noTargetAmount ?? false);
   const [accentColor, setAccentColor] = useState(initialSetup?.formData.wallet?.accentColor ?? "Green");
   const [bankName, setBankName] = useState(initialSetup?.formData.recipient?.bankName ?? "");
@@ -119,7 +119,7 @@ export default function SetupChecklistModal({ initialSetup, onClose, onStateChan
     if (data.wallet) {
       setWalletName(data.wallet.walletName);
       setWalletCategory(data.wallet.category);
-      setBudgetTargetAmount(data.wallet.budgetTargetAmount == null ? "" : String(data.wallet.budgetTargetAmount));
+      setBudgetTargetAmount(data.wallet.noTargetAmount ? "0" : data.wallet.budgetTargetAmount == null ? "" : String(data.wallet.budgetTargetAmount));
       setNoTargetAmount(data.wallet.noTargetAmount);
       setAccentColor(data.wallet.accentColor);
     }
@@ -165,7 +165,7 @@ export default function SetupChecklistModal({ initialSetup, onClose, onStateChan
     if (step === "income") {
       await save("save", step, { employer, salaryAmount: Number(salaryAmount), payday: Number(payday) });
     } else if (step === "wallets") {
-      await save("save", step, { wallet: { walletName, category: walletCategory, budgetTargetAmount: noTargetAmount ? null : Number(budgetTargetAmount), noTargetAmount, accentColor } });
+      await save("save", step, { wallet: { walletName, category: walletCategory, budgetTargetAmount: Number(budgetTargetAmount), noTargetAmount, accentColor } });
     } else if (step === "recipients") {
       await save("save", step, { recipient: { bankName, accountNumber, category: recipientCategory, narration } });
     } else {
@@ -242,10 +242,13 @@ export default function SetupChecklistModal({ initialSetup, onClose, onStateChan
                   <label className="block text-[11px] font-medium text-[#344054]">Wallet Name <span className="text-[#e04b55]">*</span><input className={fieldClass} required minLength={2} maxLength={80} value={walletName} onChange={(event) => setWalletName(event.target.value)} placeholder="e.g Children school fees" /></label>
                   <label className="block text-[11px] font-medium text-[#344054]">Select Category<select className={fieldClass} value={walletCategory} onChange={(event) => setWalletCategory(event.target.value)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label className="block text-[11px] font-medium text-[#344054]">Budget Target Amount (₦)<input className={fieldClass} required={!noTargetAmount} disabled={noTargetAmount} type="number" step="any" value={budgetTargetAmount} onChange={(event) => setBudgetTargetAmount(event.target.value)} placeholder="e.g ₦1,500,000" /></label>
-                  <label className="block text-[11px] font-medium text-[#344054]">Accent Color<select className={fieldClass} value={accentColor} onChange={(event) => setAccentColor(event.target.value)}>{accentColors.map((color) => <option key={color.name} value={color.name}>{color.name}</option>)}</select></label>
+                  <label className="block text-[11px] font-medium text-[#344054]">Accent Color<div className="relative mt-1.5">
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 h-5 w-5 -translate-y-1/2 rounded-full" style={{ backgroundColor: accentColors.find((color) => color.name === accentColor)?.value ?? accentColors[0].value }} />
+                    <select className={`${fieldClass} appearance-none pl-10 pr-9`} value={accentColor} onChange={(event) => setAccentColor(event.target.value)}>{accentColors.map((color) => <option key={color.name} value={color.name}>{color.name}</option>)}</select>
+                    <svg aria-hidden="true" viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#667085]" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </div></label>
                 </div>
-                <label className="mt-2 flex items-center gap-2 text-[10px] text-[#344054]"><input type="checkbox" checked={noTargetAmount} onChange={(event) => setNoTargetAmount(event.target.checked)} className="h-3.5 w-3.5 accent-[#31a8f4]" />No Targeted Amount</label>
-                <div className="mt-3 flex flex-wrap gap-2" aria-label="Accent color preview">{accentColors.map((color) => <button key={color.name} type="button" onClick={() => setAccentColor(color.name)} aria-label={`Use ${color.name} accent`} className={`h-5 w-5 rounded-full border-2 ${accentColor === color.name ? "border-[#18212a]" : "border-white"}`} style={{ backgroundColor: color.value }} />)}</div>
+                  <label className="mt-2 flex items-center gap-2 text-[10px] text-[#344054]"><input type="checkbox" checked={noTargetAmount} onChange={(event) => { const checked = event.target.checked; setNoTargetAmount(checked); setBudgetTargetAmount(checked ? "0" : ""); }} className="h-3.5 w-3.5 accent-[#31a8f4]" />No Targeted Amount</label>
               </>}
 
               {step === "recipients" && <>
@@ -266,14 +269,14 @@ export default function SetupChecklistModal({ initialSetup, onClose, onStateChan
               {step === "rules" && <>
                 <h2 className="text-sm font-semibold text-[#151b20]">Create First Split Rule</h2>
                 <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_.9fr]">
-                  <label className="block text-[11px] font-medium text-[#344054]">Rule Name <span className="text-[#e04b55">*</span><input className={fieldClass} required minLength={2} maxLength={80} value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="e.g Payment for gbese" /></label>
+                  <label className="block text-[11px] font-medium text-[#344054]">Rule Name <span className="text-[#e04b55">*</span><input className={fieldClass} required minLength={2} maxLength={80} value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="e.g Health Bills" /></label>
                   <label className="block text-[11px] font-medium text-[#344054]">Priority<select className={fieldClass} value={priority} onChange={(event) => setPriority(event.target.value)}>{Array.from({ length: 10 }, (_, index) => <option key={index + 1} value={(index + 1) * 10}>{(index + 1) * 10}</option>)}</select></label>
                 </div>
                 <fieldset className="mt-3"><legend className="mb-1.5 text-[11px] font-medium text-[#344054]">Destination Type <span className="text-[#e04b55">*</span></legend><div className="grid gap-2 sm:grid-cols-2">
                   {[{ value: "wallet" as const, title: "Move to Wallet", detail: "Internal budget, savings account" }, { value: "beneficiary" as const, title: "Send to Beneficiary", detail: "External bank payout" }].map((option) => <label key={option.value} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 ${destinationType === option.value ? "border-[#20252a]" : "border-[#e4e8ed]"}`}><input type="radio" name="destinationType" checked={destinationType === option.value} onChange={() => changeDestinationType(option.value)} className="sr-only"/><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#f2f3f4] text-sm">{option.value === "wallet" ? "▣" : "♣"}</span><span className="min-w-0 flex-1"><span className="block text-[10px] font-medium text-[#29313a]">{option.title}</span><span className="block truncate text-[9px] text-[#8b949c]">{option.detail}</span></span><span className={`h-4 w-4 rounded-full border ${destinationType === option.value ? "border-[#111] bg-[#111] shadow-[inset_0_0_0_3px_white]" : "border-[#dce1e6]"}`} /></label>)}
                 </div></fieldset>
                 <label className="mt-3 block text-[11px] font-medium text-[#344054]">Select {destinationType === "wallet" ? "Wallet" : "Beneficiary"} <span className="text-[#e04b55">*</span><select required className={fieldClass} value={destinationName} onChange={(event) => setDestinationName(event.target.value)}><option value="" disabled>Select destination</option>{destinationOptions.map((name) => <option key={name}>{name}</option>)}</select></label>
-                <div className="mt-3"><p className="text-[11px] font-medium text-[#344054]">Allocation Method &amp; Value <span className="text-[#e04b55">*</span></p><div className="mt-1.5 inline-flex rounded-lg bg-[#f1f2f3] p-1"><button type="button" onClick={() => setAllocationMethod("fixed_amount")} className={`rounded-md px-3 py-1.5 text-[10px] ${allocationMethod === "fixed_amount" ? "bg-white font-medium text-[#344054] shadow-sm" : "text-[#929ba4]"}`}>Fix Amount (₦)</button><button type="button" onClick={() => setAllocationMethod("percentage")} className={`rounded-md px-3 py-1.5 text-[10px] ${allocationMethod === "percentage" ? "bg-white font-medium text-[#344054] shadow-sm" : "text-[#929ba4]"}`}>Percentage (%)</button></div><input className={fieldClass} required type="number" step="any" value={allocationValue} onChange={(event) => setAllocationValue(event.target.value)} placeholder={allocationMethod === "fixed_amount" ? "e.g ₦30,000" : "e.g 10%"} /></div>
+                <div className="mt-3"><p className="text-[11px] font-medium text-[#344054]">Allocation Method &amp; Value <span className="text-[#e04b55">*</span></p><div className="mt-1.5 inline-flex rounded-lg bg-[#f1f2f3] p-1"><button type="button" onClick={() => setAllocationMethod("fixed_amount")} className={`rounded-md px-3 py-1.5 text-[10px] ${allocationMethod === "fixed_amount" ? "bg-white font-medium text-[#344054] shadow-sm" : "text-[#929ba4]"}`}>Fix Amount (₦)</button><button type="button" onClick={() => { setAllocationMethod("percentage"); if (allocationValue !== "") { const number = Number(allocationValue); if (Number.isFinite(number)) setAllocationValue(String(Math.min(100, Math.max(0, number)))); } }} className={`rounded-md px-3 py-1.5 text-[10px] ${allocationMethod === "percentage" ? "bg-white font-medium text-[#344054] shadow-sm" : "text-[#929ba4]"}`}>Percentage (%)</button></div><input className={fieldClass} required type="number" step="any" min={allocationMethod === "percentage" ? 0 : undefined} max={allocationMethod === "percentage" ? 100 : undefined} value={allocationValue} onChange={(event) => { const value = event.target.value; if (allocationMethod === "percentage" && value !== "") { const number = Number(value); if (Number.isFinite(number) && number > 100) { setAllocationValue("100"); return; } if (Number.isFinite(number) && number < 0) { setAllocationValue("0"); return; } } setAllocationValue(value); }} placeholder={allocationMethod === "fixed_amount" ? "e.g ₦30,000" : "e.g 10%"} /></div>
               </>}
             </div>
 
