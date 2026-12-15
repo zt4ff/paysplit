@@ -1,31 +1,195 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import Image from "next/image";
+import { Arimo, Inter } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
 import SetupChecklistModal, { type SetupState } from "@/app/components/setup-checklist-modal";
 
 type SetupResponse = { user: { firstName: string; lastName: string }; setup: SetupState | null };
+type ActivityFilter = "all" | "wallets" | "beneficiaries";
 
-function BrandMark() {
-  return <svg aria-hidden="true" viewBox="0 0 30 30" className="h-5 w-5 fill-[#31a8f4]"><path d="M4.2 10.3 10.3 4h11.5L7.5 18.3H4.2zM25.8 19.7 19.7 26H8.2l14.3-14.3h3.3z" /></svg>;
+const inter = Inter({ subsets: ["latin"] });
+const arimo = Arimo({ subsets: ["latin"], weight: ["400", "700"] });
+
+const NAV_ITEMS = ["Dashboard", "Transactions", "Destination", "Split Rules"];
+const ACTIVITY_FILTERS: { id: ActivityFilter; label: string }[] = [
+  { id: "all", label: "All Transactions" },
+  { id: "wallets", label: "Wallets" },
+  { id: "beneficiaries", label: "Beneficiaries" },
+];
+const WALLET_ACCENTS: Record<string, { tint: string; solid: string }> = {
+  Green: { tint: "#eaffed", solid: "#0f9523" },
+  Orange: { tint: "#ffede8", solid: "#fc4f24" },
+  Purple: { tint: "#f0e5ff", solid: "#8a38f5" },
+  Blue: { tint: "#eaf6ff", solid: "#33a7f5" },
+};
+
+function radialGlow(width: number, height: number, opacity: number, transform: string, midStop = false) {
+  const stops = `<stop stop-color='rgba(51,167,245,1)' offset='0'/>${midStop ? "<stop stop-color='rgba(51,167,245,0.75)' offset='0.45'/>" : ""}<stop stop-color='rgba(51,167,245,0)' offset='1'/>`;
+  return `url("data:image/svg+xml;utf8,<svg viewBox='0 0 ${width} ${height}' xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none'><rect width='100%' height='100%' fill='url(%23g)' opacity='${opacity}'/><defs><radialGradient id='g' gradientUnits='userSpaceOnUse' cx='0' cy='0' r='10' gradientTransform='matrix(${transform})'>${stops}</radialGradient></defs></svg>")`;
 }
 
-function IconButton({ label, children }: { label: string; children: ReactNode }) {
-  return <button type="button" aria-label={label} className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e7e9ec] bg-white text-[#25303a] transition-colors hover:bg-[#f6f9fb]">{children}</button>;
+const HERO_BACKGROUND = `${radialGlow(1440, 341, 0.23, "44.64 0 0 -36.146 964.8 381.92", true)}, ${radialGlow(1440, 341, 0.31, "53.28 0 0 -37.51 187.2 392.15")}, linear-gradient(90deg, #000 0%, #121212 100%)`;
+const cardBackground = (opacity: number, base: string) => `${radialGlow(329, 323, opacity, "16.8 10.3 34.577 -56.398 79.5 260.5", true)}, linear-gradient(${base}, ${base})`;
+
+// Plot geometry from the mockup: 856 x 298, nine 95px columns with 77px bars, zero line at 148.
+const PLOT_WIDTH = 856;
+const ZERO_Y = 148;
+const AXIS_LABELS = ["₦65", "₦45", "₦25", "₦0", "-₦25", "-₦45", "-₦65"];
+const MONTH_LABELS = ["Jun 25", "Jul 25", "Aug 25", "Sep 25", "Oct 25", "Nov 25", "Dec 25", "Jan 25", "Feb 25"];
+const GRID_LINES = [20, 62, 104, 190, 232, 274];
+const SELECTED_COLUMN = 4;
+const CHART_BARS: { up?: number; down?: number }[] = [
+  { up: 94 }, { down: 101 }, { up: 118, down: 54 }, { up: 69 }, { up: 103, down: 33 }, { down: 68 }, { up: 149 }, { up: 60, down: 120 }, { down: 59 },
+];
+const pct = (value: number) => `${(value / PLOT_WIDTH) * 100}%`;
+
+function Icon({ name, size, className = "" }: { name: string; size: number; className?: string }) {
+  return <Image src={`/dashboard/${name}.svg`} alt="" width={size} height={size} unoptimized className={`shrink-0 ${className}`} style={{ width: size, height: size }} />;
 }
 
 function formatNaira(amount: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount || 0);
 }
 
+function formatPercent(value: number) {
+  return `${Math.round(value * 10) / 10}%`;
+}
+
+function ordinal(day: number) {
+  const tens = day % 100;
+  if (tens >= 11 && tens <= 13) return `${day}th`;
+  return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`;
+}
+
+function greetingFor(now: Date) {
+  const hour = now.getHours();
+  return hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening";
+}
+
+function nextPayday(now: Date, payday: number) {
+  const on = (year: number, month: number) => new Date(year, month, Math.min(payday, new Date(year, month + 1, 0).getDate()));
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const thisMonth = on(now.getFullYear(), now.getMonth());
+  return thisMonth >= today ? thisMonth : on(now.getFullYear(), now.getMonth() + 1);
+}
+
+const shortDate = (date: Date) => date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+function NotificationCard({ message, className, style, onView }: { message: string; className: string; style: CSSProperties; onView?: () => void }) {
+  return (
+    <div className={`flex h-[323px] w-[329px] flex-col gap-12 rounded-[20px] px-5 pt-5 ${className}`} style={style}>
+      <div className="flex w-full items-center justify-between text-sm">
+        <span className="flex items-center gap-2 text-white"><Icon name="notification-white" size={14} />Notification</span>
+        {onView ? <button type="button" onClick={onView} className="flex items-center gap-2 text-[#33a7f5]">View<Icon name="arrow-right-blue-14" size={14} /></button> : <span className="flex items-center gap-2 text-[#33a7f5]">View<Icon name="arrow-right-blue-14" size={14} /></span>}
+      </div>
+      <p className="text-lg leading-[27px] text-white">{message}</p>
+    </div>
+  );
+}
+
+function MetricCard({ title, value, onOpen, children }: { title: string; value: string; onOpen: () => void; children: ReactNode }) {
+  return (
+    <article className="flex h-[168px] min-w-0 flex-1 flex-col gap-1 rounded-[20px] bg-gradient-to-b from-[#eaf6ff] to-[#eaf6ff00] p-5">
+      <div className="flex w-full items-center justify-between">
+        <h2 className="text-base font-normal">{title}</h2>
+        <button type="button" aria-label={`Open ${title}`} onClick={onOpen}><Icon name="arrow-right" size={18} /></button>
+      </div>
+      <p className="h-20 w-full truncate pt-9 text-[32px] font-semibold leading-10">{value}</p>
+      <div className="flex w-full items-center justify-between gap-2 text-sm">{children}</div>
+    </article>
+  );
+}
+
+function PartitionGauge({ walletShare, beneficiaryShare, remaining, remainingPercent }: { walletShare: number; beneficiaryShare: number; remaining: string; remainingPercent: string }) {
+  const radius = 89;
+  const circumference = 2 * Math.PI * radius;
+  const pad = 8;
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  const beneficiaries = clamp(beneficiaryShare);
+  const wallets = clamp(Math.min(walletShare, 1 - beneficiaries));
+  const arc = (from: number, to: number, color: string) => {
+    const length = (to - from) * circumference - pad * 2;
+    if (length <= 0) return null;
+    return <circle cx="100" cy="100" r={radius} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${length} ${circumference - length}`} strokeDashoffset={-(from * circumference + pad)} />;
+  };
+  return (
+    <div className="relative flex size-[200px] flex-col items-center justify-center">
+      <svg viewBox="0 0 200 200" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+        {arc(beneficiaries, 1 - wallets, "#e4e4e4")}
+        {arc(0, beneficiaries, "#171918")}
+        {arc(1 - wallets, 1, "#33a7f5")}
+      </svg>
+      <Image src="/dashboard/balance-ring.png" alt="" width={172} height={172} className="absolute left-[14px] top-[14px] size-[172px] max-w-none" />
+      <div className="relative flex flex-col items-center gap-2">
+        <p className="text-[10px] font-medium text-black">Salary Remaining</p>
+        <p className="text-[22px] font-semibold leading-none">{remaining}</p>
+        <p className="text-[10px] text-[#11b01e]">{remainingPercent} Left</p>
+      </div>
+    </div>
+  );
+}
+
+function CashFlowChart({ active, tooltipDate, walletAmount, beneficiaryAmount }: { active: boolean; tooltipDate: string; walletAmount: number; beneficiaryAmount: number }) {
+  return (
+    <div className="w-full overflow-x-auto">
+      <div className="flex min-w-[620px] items-start gap-4">
+        <div className="relative h-[298px] w-[23px] shrink-0 text-center text-[11px] text-[#555653]">
+          {AXIS_LABELS.map((label, index) => <p key={label} className="absolute left-1/2 w-[29px] -translate-x-1/2 leading-none" style={{ top: 15 + index * 42 }}>{label}</p>)}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <div className="relative h-[298px] w-full border-b border-l border-[#e4e4e4]" role="img" aria-label="Salary allocation and split cash flow chart">
+            {GRID_LINES.map((top) => <div key={top} className="absolute inset-x-0 border-t border-[#f0f0f0]" style={{ top }} />)}
+            {MONTH_LABELS.map((month, index) => <div key={month} className="absolute inset-y-0 border-l border-dashed border-[#e4e4e4]" style={{ left: pct((index + 1) * 95 - 1) }} />)}
+            <div className="absolute inset-x-0 border-t-[1.5px] border-dashed border-[#7c7c7c]" style={{ top: ZERO_Y - 1 }} />
+            {active && CHART_BARS.map((bar, index) => {
+              const selected = index === SELECTED_COLUMN;
+              const up = selected && walletAmount <= 0 ? undefined : bar.up;
+              const down = selected && beneficiaryAmount <= 0 ? undefined : bar.down;
+              return (
+                <div key={MONTH_LABELS[index]} className="absolute inset-y-0" style={{ left: pct(9 + index * 95), width: pct(77) }}>
+                  {up !== undefined && <>
+                    <div className={`absolute inset-x-0 rounded-t-[20px] ${selected ? "bg-[#33a7f5]" : "bg-gradient-to-b from-[#eaf6ff] to-[#ffffff00]"}`} style={{ top: ZERO_Y - up, height: up }} />
+                    <div className="absolute inset-x-0 h-0.5 bg-[#33a7f5]" style={{ top: ZERO_Y - up }} />
+                  </>}
+                  {down !== undefined && <>
+                    <div className={`absolute inset-x-0 rounded-b-[18px] ${selected ? "bg-[#191a19]" : "bg-gradient-to-b from-[#ffffff00] to-[#f4f4f3]"}`} style={{ top: ZERO_Y, height: down }} />
+                    <div className="absolute inset-x-0 h-0.5 bg-[#171918]" style={{ top: ZERO_Y + down }} />
+                  </>}
+                </div>
+              );
+            })}
+            {active && <>
+              <div className="absolute inset-y-0 border-l-[1.5px] border-dashed border-[#555653]" style={{ left: pct(474) }} />
+              <div className="absolute size-3 -translate-x-1/2 rounded-full border-[1.5px] border-[#33a7f5] bg-white" style={{ left: pct(475), top: ZERO_Y - 7 }} />
+              <div className="absolute flex w-[166px] flex-col gap-3 rounded-xl border border-[#e4e4e4] bg-white p-3" style={{ left: `calc(${pct(475)} + 12px)`, top: 40 }}>
+                <p className="text-xs text-[#555653]">{tooltipDate}</p>
+                <p className="flex items-center gap-2 text-sm font-medium text-black"><i className="size-[7px] rounded-full bg-[#33a7f5]" />+{formatNaira(walletAmount)}</p>
+                <p className="flex items-center gap-2 text-sm font-medium text-black"><i className="size-[7px] rounded-full bg-[#171918]" />-{formatNaira(beneficiaryAmount)}</p>
+              </div>
+            </>}
+          </div>
+          <div className="flex w-full text-center text-sm text-[#555653]">{MONTH_LABELS.map((month) => <p key={month} className="min-w-0 flex-1">{month}</p>)}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [setup, setSetup] = useState<SetupState | null>(null);
-  const [firstName, setFirstName] = useState("Paul");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [now, setNow] = useState<Date | null>(null);
   const [modalOpen, setModalOpen] = useState(searchParams.get("setup") === "1");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [balanceHidden, setBalanceHidden] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+  const [activitySearch, setActivitySearch] = useState("");
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -37,11 +201,15 @@ export default function Dashboard() {
       }
       if (!response.ok) throw new Error(body.error || "We could not load your dashboard.");
       const data = body as SetupResponse;
-      setFirstName(data.user?.firstName || "Paul");
+      setFirstName(data.user?.firstName || "");
+      setLastName(data.user?.lastName || "");
       setSetup(data.setup);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "We could not load your dashboard.");
-    } finally { setLoading(false); }
+    } finally {
+      setNow(new Date());
+      setLoading(false);
+    }
   }, [router]);
 
   useEffect(() => {
@@ -59,6 +227,18 @@ export default function Dashboard() {
   const walletBalance = rule?.destinationType === "wallet" ? ruleValue : 0;
   const beneficiaryBalance = rule?.destinationType === "beneficiary" ? ruleValue : 0;
   const allocatedPercent = rule?.allocationMethod === "percentage" ? rule.allocationValue : monthlySalary !== 0 ? (ruleValue / monthlySalary) * 100 : 0;
+  const remainingPercent = Math.max(0, 100 - allocatedPercent);
+  const payday = setupComplete && income && now ? nextPayday(now, income.payday) : null;
+  const zero = setupComplete ? formatNaira(0) : "₦0.0";
+  const money = (amount: number) => (setupComplete ? formatNaira(amount) : zero);
+
+  const ruleMatchesFilter = activityFilter === "all" || (activityFilter === "wallets" ? rule?.destinationType === "wallet" : rule?.destinationType === "beneficiary");
+  const ruleMatchesSearch = !activitySearch.trim() || `${rule?.ruleName ?? ""} ${rule?.destinationName ?? ""}`.toLowerCase().includes(activitySearch.trim().toLowerCase());
+  const activityRows = rule && ruleMatchesFilter && ruleMatchesSearch ? [rule] : [];
+  const walletAccent = WALLET_ACCENTS[wallet?.accentColor ?? ""] ?? WALLET_ACCENTS.Blue;
+  const walletIcon = wallet?.category === "Travel" ? "airplane" : wallet?.category === "Emergency" ? "health" : "wallet";
+  const notification = setupComplete ? "Your salary partition preferences are saved and ready for your next payday." : "Welcome to Paysplit your next step is to complete onboarding.";
+  const openSetup = () => setModalOpen(true);
 
   function closeModal() {
     setModalOpen(false);
@@ -66,73 +246,223 @@ export default function Dashboard() {
   }
 
   return (
-    <main className="min-h-svh bg-[#f7f8fa] text-[#151a1f]">
-      <header className="relative z-10 flex h-[54px] items-center justify-between border-b border-[#e9ecef] bg-white px-4 sm:px-8">
-        <a href="/dashboard" className="flex items-center gap-2 text-xs font-medium"><BrandMark />Paysplit</a>
-        <nav aria-label="Dashboard navigation" className="absolute left-1/2 hidden h-full -translate-x-1/2 items-center gap-1 text-[11px] sm:flex">
-          {["Dashboard", "Transactions", "Destination", "Split Rules"].map((item, index) => <a key={item} href="#" className={`flex h-full items-center px-3 transition-colors hover:text-[#168ed4] ${index === 0 ? "border-b-2 border-[#31a8f4] font-medium text-[#1b232b]" : "text-[#434c54]"}`}>{item}</a>)}
+    <main className={`${inter.className} isolate flex min-h-svh flex-col items-center bg-[#fbfdff] text-[#171918]`}>
+      <header className="sticky top-0 z-[4] flex h-[63px] w-full shrink-0 items-center justify-between border-b border-[#e4e4e4] bg-white px-4 sm:px-9">
+        <a href="/dashboard" className="flex items-center gap-[9px] text-base font-medium lg:w-[216px]"><Icon name="logo" size={30} />Paysplit</a>
+        <nav aria-label="Dashboard navigation" className="hidden h-[62px] items-end md:flex">
+          {NAV_ITEMS.map((item, index) => index === 0
+            ? <a key={item} href="/dashboard" aria-current="page" className="border-b-4 border-[#33a7f5] px-3 pb-[19px] pt-[23px] text-sm font-semibold leading-none">{item}</a>
+            : <a key={item} href="#" className="px-3 pb-[23px] pt-[23px] text-sm leading-none transition-colors hover:text-[#33a7f5]">{item}</a>)}
         </nav>
-        <div className="flex items-center gap-2"><IconButton label="Search"><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5" strokeLinecap="round"/></svg></IconButton><IconButton label="Notifications"><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" strokeLinecap="round" strokeLinejoin="round"/></svg></IconButton><span className="flex items-center gap-1.5 rounded-full border border-[#e7e9ec] px-2.5 py-1 text-[11px]"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#edf3f7] text-[9px] font-semibold">{firstName.slice(0, 1).toUpperCase()}</span>{firstName}</span></div>
+        <div className="flex items-center justify-end gap-3 lg:w-[216px]">
+          <button type="button" aria-label="Search" className="flex size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9]"><Icon name="search" size={20} /></button>
+          <button type="button" aria-label="Notifications" className="flex size-10 items-center justify-center rounded-xl border border-[#e4e4e4] transition-colors hover:bg-[#f9f9f9]"><Icon name="notification" size={20} /></button>
+          <button type="button" aria-label="Profile" className="flex h-10 items-center gap-2 rounded-xl border border-[#e4e4e4] px-3 text-sm transition-colors hover:bg-[#f9f9f9]">
+            <span className="flex size-[23px] items-center justify-center rounded-full bg-[#eaf6ff] text-[11px] font-semibold text-[#33a7f5]">{(firstName || "P").slice(0, 1).toUpperCase()}</span>
+            {firstName}
+          </button>
+        </div>
       </header>
 
-      <section className="relative flex min-h-[190px] items-end overflow-hidden bg-[radial-gradient(ellipse_at_72%_110%,#07354b_0%,#071923_42%,#080b0d_82%)] px-5 pb-5 pt-8 text-white sm:px-8">
-        <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: "radial-gradient(circle at 50% 90%, rgba(34,168,244,.18), transparent 48%)" }} />
-        <div className="relative z-10">
-          <h1 className="text-2xl font-medium tracking-[-.02em] sm:text-[28px]">Good Afternoon, {firstName}!</h1>
-          <p className="mt-1 text-[10px] text-white/65">Your salary account at a glance</p>
+      <section className="relative z-[3] flex min-h-[341px] w-full shrink-0 flex-col justify-end overflow-hidden px-4 pb-5 pt-10 sm:px-9" style={{ backgroundImage: HERO_BACKGROUND }}>
+        <div className="absolute left-[calc(50%+72.5px)] top-[98px] hidden h-[415px] w-[469px] -translate-x-1/2 lg:block">
+          <div aria-hidden="true" className="absolute left-[71.87px] top-[128.27px] flex h-[346px] w-[352px] items-center justify-center"><NotificationCard message={notification} className="flex-none rotate-[4.21deg] opacity-15" style={{ backgroundImage: cardBackground(0.55, "rgba(0,0,0,0.24)") }} /></div>
+          <div aria-hidden="true" className="absolute left-[34.5px] top-[47.33px] flex h-[340px] w-[346px] items-center justify-center"><NotificationCard message={notification} className="flex-none rotate-[3.1deg] opacity-35" style={{ backgroundImage: cardBackground(0.55, "#000") }} /></div>
+          <NotificationCard message={notification} className="absolute left-0 top-0" style={{ backgroundImage: cardBackground(0.23, "#000") }} onView={openSetup} />
         </div>
-        <article className="absolute left-1/2 top-1/2 hidden w-[250px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-white/5 bg-[#04131b]/90 p-4 shadow-xl md:block">
-          <div className="flex items-center justify-between text-[9px] text-white/75"><span>◉ &nbsp; Notification</span><button type="button" className="text-[#32b1ff]">View ›</button></div>
-          <p className="mt-5 text-xs leading-relaxed">{setupComplete ? "Your salary partition preferences are saved and ready." : "Welcome to PaySplit — your next step is to complete onboarding."}</p>
-          <div className="mx-auto mt-5 h-0.5 w-8 bg-[#31a8f4]" />
-        </article>
-        <div className="relative z-10 ml-auto hidden items-center gap-2 sm:flex"><button className="h-9 rounded-lg border border-white/35 px-4 text-[10px] text-white/85 hover:bg-white/10">Export ⇧</button><button onClick={() => setModalOpen(true)} className="h-9 rounded-lg bg-[#31a8f4] px-4 text-[10px] text-white hover:bg-[#1798e8]">＋ Create Wallet</button></div>
+        <div className="relative flex w-full flex-wrap items-end justify-between gap-5">
+          <div className="flex flex-col gap-3">
+            <h1 className={`${arimo.className} text-[28px] font-normal leading-none text-white sm:text-[38px]`}>{now ? greetingFor(now) : "Welcome"}{firstName ? `, ${firstName}!` : "!"}</h1>
+            <p className="min-h-[19px] text-base leading-none text-[#c1c1c1]">{now && <><span className="font-medium text-white">{now.toLocaleDateString("en-US", { weekday: "long" })},</span> {now.toLocaleDateString("en-US", { month: "long" })} {ordinal(now.getDate())}, {now.getFullYear()}</>}</p>
+          </div>
+          <div aria-hidden="true" className="hidden w-[50px] gap-0.5 lg:flex"><i className="h-1 flex-1 rounded-full bg-[#33a7f5]" /><i className="h-1 w-2 rounded-full bg-[#17415d]" /><i className="h-1 w-2 rounded-full bg-[#17415d]" /></div>
+          <div className="flex items-center justify-end gap-3 lg:w-[375px]">
+            <button type="button" className="flex h-[60px] items-center justify-center gap-2 rounded-xl bg-black/20 px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] ring-1 ring-white/10 transition-colors hover:bg-white/10">Export<Icon name="export" size={16} /></button>
+            <button type="button" onClick={openSetup} className="flex h-[60px] items-center gap-2 rounded-xl bg-[#33a7f5] px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] transition-colors hover:bg-[#1f97e8]"><Icon name="add" size={16} />Create Wallet</button>
+          </div>
+        </div>
       </section>
 
-      <section className="mx-auto max-w-[1440px] bg-white px-3 pb-4 sm:px-5">
-        {!setupComplete && <div className="border-b border-[#eff1f3] px-2 py-3 sm:px-5">
-          <div className="flex flex-col gap-3 rounded-xl border border-[#b9e0fa] bg-[linear-gradient(90deg,#f5fbff,#ffffff)] p-3 sm:flex-row sm:items-center sm:px-4">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e6f5ff] text-[#31a8f4]"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6" strokeLinecap="round" strokeLinejoin="round"/></svg></span>
-            <div className="flex-1"><p className="text-xs font-semibold text-[#168ed4]">Complete Onboarding{setup?.completedSteps.length ? ` · ${setup.completedSteps.length} of 4 steps saved` : ""}</p><p className="mt-0.5 text-[10px] text-[#53606c]">Verify your account to unlock splitting and get a dedicated account number.</p></div>
-            <button onClick={() => setModalOpen(true)} className="h-9 shrink-0 rounded-lg bg-[#31a8f4] px-4 text-[10px] font-medium text-white transition hover:bg-[#1597e8]">{setup ? "Continue Setup" : "Complete Onboarding"} →</button>
+      {!loading && !setupComplete && (
+        <section className="z-[3] w-full px-4 pt-5 sm:px-9">
+          <div className="border-b border-[#e4e4e4] bg-white px-3 py-4 sm:px-7">
+            <div className="flex flex-col gap-4 rounded-[20px] border-[0.5px] border-[#33a7f5] p-5 sm:flex-row sm:items-center sm:justify-between" style={{ backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.05) 0%, rgba(51,167,245,0.05) 100%), linear-gradient(#fff, #fff)" }}>
+              <div className="flex items-start gap-4">
+                <Image src="/dashboard/onboarding.png" alt="" width={38} height={48} className="h-12 w-[38px] shrink-0" />
+                <div className="flex flex-col justify-center">
+                  <p className="bg-gradient-to-r from-[#33a7f5] to-black bg-clip-text text-base font-semibold leading-normal text-transparent">Complete Onboarding{setup?.completedSteps.length ? ` · ${setup.completedSteps.length} of 4 steps saved` : ""}</p>
+                  <p className="text-sm leading-6 text-[#101010]">Verify your account to unlock splitting and get a dedicated account number</p>
+                </div>
+              </div>
+              <button type="button" onClick={openSetup} className="flex h-[60px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#33a7f5] px-5 text-sm text-white shadow-[0_0_1px_0_#00000040] transition-colors hover:bg-[#1f97e8]">{setup ? "Continue Setup" : "Complete Onboarding"}<Icon name="arrow-right-white" size={16} /></button>
+            </div>
           </div>
-        </div>}
+        </section>
+      )}
 
-        {error && <div role="alert" className="mx-2 mt-4 rounded-lg bg-[#fff4f4] px-4 py-3 text-xs text-[#b43e45]">{error} <button onClick={() => { setError(""); setLoading(true); void loadDashboard(); }} className="ml-2 underline">Retry</button></div>}
-        {loading ? <div className="flex h-64 items-center justify-center text-xs text-[#7d8791]">Loading your account...</div> : <>
-          <div className="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-[1.45fr_1fr_1fr_1fr]">
-            <div className="flex min-h-[105px] flex-col justify-center px-2 sm:px-4"><p className="text-[10px] text-[#505a64]">Salary Account Balance</p><p className="mt-1 text-[27px] font-semibold tracking-[-.04em]">{formatNaira(monthlySalary)}</p><p className="mt-1 text-[9px] text-[#89929a]">•••••2345 {firstName} Clarke <button type="button" className="ml-2 text-[#168ed4] underline">View Account Details</button></p></div>
-            {[{ title: "Split Allocation", amount: formatNaira(ruleValue), subtitle: setupComplete ? `${allocatedPercent}% of salary` : "No set rule", icon: "⌁" }, { title: "Total in Wallets", amount: formatNaira(walletBalance), subtitle: setupComplete && wallet ? `${wallet.walletName}` : "No wallet created", icon: "›" }, { title: "Expected Next Split Run", amount: setupComplete ? `Day ${income?.payday ?? "—"}` : "–", subtitle: "Fund Status: unavailable", icon: "›" }].map((card) => <article key={card.title} className="rounded-xl bg-[linear-gradient(135deg,#eaf6ff,#f8fbfd)] p-3"><div className="flex items-center justify-between text-[10px] text-[#36434f]"><span>{card.title}</span><span>{card.icon}</span></div><p className="mt-4 text-lg font-semibold tracking-[-.03em]">{card.amount}</p><p className="mt-1 text-[9px] text-[#6f7983]">{card.subtitle}</p></article>)}
+      {error && <div role="alert" className="mx-4 mt-5 self-stretch rounded-xl bg-[#f7eded] px-4 py-3 text-sm text-[#af4b4b] sm:mx-9">{error} <button type="button" onClick={() => { setError(""); setLoading(true); void loadDashboard(); }} className="ml-2 underline">Retry</button></div>}
+
+      {loading ? <div className="flex h-64 items-center justify-center text-sm text-[#555653]">Loading your account...</div> : <>
+        <section className="z-[2] w-full px-4 py-5 sm:px-9">
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-end">
+            <div className="flex h-[168px] w-full shrink-0 flex-col justify-end gap-[13px] pt-6 xl:w-[428px]">
+              <p className="text-base leading-none">Salary Account Balance</p>
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center gap-3">
+                  <p className={`${arimo.className} text-[40px] font-bold leading-none sm:text-[50px]`}>{balanceHidden ? "₦••••••" : setupComplete ? formatNaira(monthlySalary) : "₦0.00"}</p>
+                  <button type="button" aria-label={balanceHidden ? "Show balance" : "Hide balance"} aria-pressed={balanceHidden} onClick={() => setBalanceHidden((hidden) => !hidden)} className={balanceHidden ? "opacity-50" : ""}><Icon name="eye" size={34} /></button>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-sm leading-none">
+                  <p className="text-[#555653]">{[firstName, lastName].filter(Boolean).join(" ")}</p>
+                  <button type="button" onClick={openSetup} className="font-medium text-[#33a7f5] underline">View Account Details</button>
+                </div>
+              </div>
+            </div>
+            <div className="grid min-w-0 flex-1 gap-5 md:grid-cols-3">
+            <MetricCard title="Split Allocation" value={money(ruleValue)} onOpen={openSetup}>
+              <p className="text-[#555653]">{rule ? "1 Split running" : "No set rule"}</p>
+              {rule && <p className="flex items-center gap-1 text-[#11b01e]"><Icon name="arrow-up" size={15} />{formatPercent(allocatedPercent)} of Salary</p>}
+            </MetricCard>
+            <MetricCard title="Total in Wallets" value={money(walletBalance)} onOpen={openSetup}>
+              <p className="text-[#555653]">Active wallets</p>
+              <p className="truncate text-black">{wallet ? "1 Target wallet" : "No wallet created"}</p>
+            </MetricCard>
+            <MetricCard title="Expected Next Split Run" value={payday ? shortDate(payday) : "–"} onOpen={openSetup}>
+              <p className="text-[#555653]">Fund Status:</p>
+              <span className="rounded-[20px] bg-[#f7eded] px-1.5 py-1 text-xs font-medium leading-[1.4] text-[#af4b4b]">Unavailable</span>
+            </MetricCard>
+            </div>
+          </div>
+        </section>
+
+        <section className="z-[1] mb-5 flex w-[calc(100%-16px)] max-w-[1400px] flex-col gap-4 rounded-[32px] border border-[#e4e4e4] bg-white px-2 pb-5 pt-4 sm:w-[calc(100%-40px)] sm:px-4">
+          <div className="flex w-full flex-col gap-4 xl:flex-row xl:items-start">
+            <section className="flex min-w-0 flex-1 flex-col gap-5 px-3 pb-4 pt-[14px] sm:px-5 xl:h-[460px]">
+              <div className="flex w-full flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-[17px]">
+                  <h2 className="text-base font-normal leading-none">Salary Allocation &amp; Split Cash Flow</h2>
+                  <div className="flex items-baseline gap-2.5">
+                    <p className="text-[32px] font-medium leading-none">{money(monthlySalary)}</p>
+                    <p className="text-xs text-[#11b01e]">+18%</p>
+                    <p className="text-xs text-[#555653]">from last month</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-6">
+                  <div className="flex gap-[18px] text-sm">
+                    <span className="flex items-center gap-2"><i className="size-[7px] rounded-full bg-[#33a7f5]" />Wallets</span>
+                    <span className="flex items-center gap-2"><i className="size-[7px] rounded-full bg-[#171918]" />Beneficiaries</span>
+                  </div>
+                  <button type="button" className="flex h-10 items-center justify-center gap-2 rounded-xl border border-[#e4e4e4] bg-[#faf9f6] px-4 text-sm">Dec 01 - Dec 09<Icon name="arrow-right-16" size={16} className="rotate-90" /></button>
+                </div>
+              </div>
+              <CashFlowChart active={setupComplete} tooltipDate={payday ? payday.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" }) : ""} walletAmount={walletBalance} beneficiaryAmount={beneficiaryBalance} />
+            </section>
+
+            <section className="flex w-full shrink-0 flex-col gap-4 rounded-3xl border border-[#e4e4e4] bg-[#f9f9f9] p-2 xl:h-[460px] xl:w-[420px]">
+              <div className="flex w-full items-center justify-between px-5 pt-3">
+                <h2 className="text-lg font-normal leading-none">Salary Partition</h2>
+                <button type="button" onClick={openSetup} className="flex items-center gap-2 text-base leading-none text-[#33a7f5]">See rules<Icon name="arrow-right-blue-18" size={18} /></button>
+              </div>
+              <div className="flex w-full flex-1 flex-col justify-end gap-[49px] rounded-[20px] border border-[#e4e4e4] bg-white p-5">
+                <div className="flex h-[220px] w-full items-center justify-center">
+                  <PartitionGauge walletShare={monthlySalary > 0 ? walletBalance / monthlySalary : 0} beneficiaryShare={monthlySalary > 0 ? beneficiaryBalance / monthlySalary : 0} remaining={money(monthlySalary - walletBalance - beneficiaryBalance)} remainingPercent={setupComplete ? formatPercent(remainingPercent) : "0%"} />
+                </div>
+                <div className="flex w-full items-start gap-7">
+                  {[{ label: "Wallets", amount: walletBalance, color: "#33a7f5" }, { label: "Beneficiaries", amount: beneficiaryBalance, color: "#171918" }].map((item) => (
+                    <button key={item.label} type="button" onClick={openSetup} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                      <i className="h-[38px] w-1 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="truncate text-lg font-medium leading-none">{money(item.amount)}</span>
+                        <span className="text-xs leading-none text-[#555653]">{item.label}</span>
+                      </span>
+                      <Icon name="arrow-right-16" size={16} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.65fr)_minmax(260px,.72fr)]">
-            <section className="rounded-2xl border border-[#e9ecef] p-3 sm:p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-[11px] font-medium">Salary Allocation &amp; Split Cash Flow</h2><p className="mt-1 text-lg font-semibold">{formatNaira(monthlySalary)} <span className="ml-1 text-[9px] font-normal text-[#27ae62]">+18% <span className="text-[#737e87]">from last month</span></span></p></div><div className="flex items-center gap-3 text-[9px] text-[#505a64]"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#31a8f4]"/>Wallets</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#171a1d]"/>Beneficiaries</span><button className="rounded-lg border border-[#e9ecef] px-2 py-2">Dec 01 - Dec 09⌄</button></div></div>
-              <div className="mt-4 h-[250px] overflow-hidden sm:h-[300px]">
-                <svg viewBox="0 0 760 300" preserveAspectRatio="none" className="h-full w-full" role="img" aria-label="Salary cash flow chart">
-                  {[36, 82, 128, 174, 220, 266].map((y, i) => <g key={y}><line x1="44" x2="752" y1={y} y2={y} stroke={i === 4 ? "#a2a6aa" : "#edf0f2"} strokeDasharray={i === 4 ? "5 5" : "0"}/><text x="2" y={y + 3} fill="#69737c" fontSize="9">{["₦65", "₦45", "₦25", "₦0", "-₦25", "-₦45"][i]}</text></g>)}
-                  {["Jun 25", "Jul 25", "Aug 25", "Sep 25", "Oct 25", "Nov 25", "Dec 25", "Jan 25", "Feb 25"].map((month, i) => { const x = 56 + i * 77; const heights = setupComplete ? [45, 58, 72, 55, 96, 80, 62, 70, 50] : Array(9).fill(0); const barHeight = heights[i]; return <g key={month}><line x1={x + 19} x2={x + 19} y1="30" y2="266" stroke="#f1f3f4" strokeDasharray="3 4"/>{barHeight > 0 && <rect x={x} y={174 - barHeight} width="38" height={barHeight} rx="7" fill="#e7f5ff"/>}{barHeight > 0 && <line x1={x} x2={x + 38} y1={174 - barHeight} y2={174 - barHeight} stroke="#31a8f4" strokeWidth="2"/>}<text x={x - 1} y="290" fill="#69737c" fontSize="9">{month}</text></g>; })}
-                  {setupComplete && <><line x1="430" x2="430" y1="28" y2="266" stroke="#80878d" strokeDasharray="5 5"/><rect x="410" y="120" width="40" height="54" rx="8" fill="#31a8f4"/><path d="M410 160h40v7a7 7 0 0 1-7 7h-26a7 7 0 0 1-7-7z" fill="#161a1d"/></>}
-                </svg>
+          <div className="flex w-full flex-col gap-4 xl:flex-row xl:items-start">
+            <section className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-3xl border border-[#e4e4e4] bg-[#f9f9f9] p-2 xl:min-h-[255px]">
+              <div className="flex min-h-[41px] w-full flex-wrap items-center gap-3 px-4">
+                <h2 className="min-w-0 flex-1 whitespace-nowrap text-lg font-normal leading-none">Recent Activity &amp; Splits</h2>
+                <label className="flex h-10 w-[146px] items-center gap-3 rounded-xl border border-[#e4e4e4] px-[14px]">
+                  <Icon name="search-normal" size={20} />
+                  <input aria-label="Search activity" placeholder="Search" value={activitySearch} onChange={(event) => setActivitySearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm leading-5 text-[#171918] outline-none placeholder:text-[#60635f]" />
+                </label>
+                <div role="tablist" aria-label="Activity filter" className="flex h-10 items-center rounded-xl border border-[#e4e4e4] bg-[#e4e4e445] p-0.5">
+                  {ACTIVITY_FILTERS.map((filter) => <button key={filter.id} type="button" role="tab" aria-selected={activityFilter === filter.id} onClick={() => setActivityFilter(filter.id)} className={`flex h-full items-center justify-center rounded-[10px] px-2 text-sm text-black ${activityFilter === filter.id ? "bg-white" : ""}`}>{filter.label}</button>)}
+                </div>
+              </div>
+              <div className="w-full overflow-x-auto rounded-[20px] border border-[#e4e4e4] bg-white">
+                <div className="min-w-[720px]">
+                  <div className="flex h-[46px] items-center gap-7 border-b border-[#e4e4e4] px-[14px] text-xs text-[#555653]">
+                    <i className="size-[14px] shrink-0 rounded-[3px] border border-[#e4e4e4] bg-white" />
+                    <p className="w-[253px] shrink-0 text-[13px]">Destination / Rule</p>
+                    <p className="w-[117px] shrink-0">Category</p>
+                    <p className="w-[94px] shrink-0">Date</p>
+                    <p className="w-[95px] shrink-0">Status</p>
+                    <p className="min-w-0 flex-1">Amount</p>
+                  </div>
+                  {activityRows.length ? activityRows.map((row) => (
+                    <div key={row.ruleName} className="flex h-[50px] items-center gap-7 border-b border-[#e4e4e4] px-[14px] text-sm">
+                      <i className="size-[14px] shrink-0 rounded-[3px] border border-[#e4e4e4] bg-white" />
+                      <div className="flex w-[253px] shrink-0 items-center gap-[14px]">
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-[3px] bg-[#33a7f50d]"><Icon name="split-icon" size={14} /></span>
+                        <p className="truncate">{row.ruleName}</p>
+                      </div>
+                      <div className="w-[117px] shrink-0"><span className="inline-block max-w-full truncate rounded-lg border border-[#e4e4e4] bg-[#f9f9f9] px-3 py-[5px] leading-none text-black">{(row.destinationType === "wallet" ? wallet?.category : recipient?.category) ?? "Other"}</span></div>
+                      <p className="w-[94px] shrink-0 whitespace-nowrap">{payday ? shortDate(payday) : "–"}</p>
+                      <div className="w-[95px] shrink-0"><span className="rounded-[20px] bg-[#f9f9f9] px-1.5 py-1 text-xs font-medium leading-[1.4] text-[#555653]">Scheduled</span></div>
+                      <p className="min-w-0 flex-1 font-medium text-[#33a7f5]">{row.destinationType === "wallet" ? "+" : "-"}{formatNaira(ruleValue)}</p>
+                      <button type="button" aria-label={`Open ${row.ruleName}`} onClick={openSetup}><Icon name="arrow-right" size={18} /></button>
+                    </div>
+                  )) : (
+                    <div className="flex h-[139px] flex-col items-center justify-center gap-1.5 border-b border-[#e4e4e4] px-[14px] text-center text-black">
+                      <p className="text-xl font-medium leading-none">No activity yet</p>
+                      <p className="text-[15px] leading-none">Activities will be displayed here.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex w-full items-center justify-between px-2.5 py-1.5 text-sm">
+                <p className="text-[#7c7c7c]">Showing {activityRows.length} of {rule ? 1 : 0} activity entries</p>
+                <a href="#" className="flex items-center text-[#33a7f5]">View Full Ledger<Icon name="arrow-right-blue-18" size={18} /></a>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[#e9ecef] p-3 sm:p-4"><div className="flex items-center justify-between"><h2 className="text-[11px] font-medium">Salary Partition</h2><button onClick={() => setModalOpen(true)} className="text-[10px] text-[#168ed4]">See rules ›</button></div>
-              <div className="mt-3 flex min-h-[210px] flex-col items-center justify-center rounded-xl border border-[#edf0f2]">
-                <div className="relative flex h-32 w-32 items-center justify-center rounded-full" style={{ background: `conic-gradient(#31a8f4 0 ${setupComplete ? Math.max(0, Math.min(100, allocatedPercent)) : 0}%, #e8eaec ${setupComplete ? Math.max(0, Math.min(100, allocatedPercent)) : 0}% 100%)` }}><div className="flex h-[108px] w-[108px] flex-col items-center justify-center rounded-full bg-white ring-1 ring-dashed ring-[#d5d9dd]"><span className="text-[8px]">Salary Remaining</span><strong className="mt-1 text-sm">{formatNaira(monthlySalary - walletBalance - beneficiaryBalance)}</strong><span className="mt-1 text-[8px] text-[#27ae62]">{100 - allocatedPercent}% Left</span></div></div>
-                {!setupComplete && <p className="mt-3 text-[9px] text-[#7d8791]">Complete setup to see your partitions</p>}
+            <section className="flex w-full shrink-0 flex-col gap-4 rounded-3xl border border-[#e4e4e4] bg-[#f9f9f9] p-2 xl:h-[255px] xl:w-[420px]">
+              <div className="flex w-full items-center justify-between px-5 pt-3">
+                <h2 className="text-lg font-normal leading-none">Wallets</h2>
+                <button type="button" aria-label="Open wallets" onClick={openSetup}><Icon name="arrow-right" size={18} /></button>
               </div>
-              <div className="mt-3 grid grid-cols-2 divide-x divide-[#e7e9ec]"><div className="px-2"><p className="text-xs font-semibold">{formatNaira(walletBalance)}</p><p className="text-[9px] text-[#78838c]">Wallets</p></div><div className="px-3"><p className="text-xs font-semibold">{formatNaira(beneficiaryBalance)}</p><p className="text-[9px] text-[#78838c]">Beneficiaries</p></div></div>
+              {wallet ? (
+                <div className="flex h-[115px] w-full items-center justify-between gap-3 rounded-[22px] px-4 pb-[60px] pt-4 shadow-[-1px_-2px_62.4px_0_#0000000d]" style={{ backgroundImage: `linear-gradient(to bottom, ${walletAccent.tint}, ${walletAccent.tint}00)` }}>
+                  <div className="flex min-w-0 items-center gap-[9px]">
+                    <span className="flex size-[39px] shrink-0 items-center justify-center rounded-[5.85px]" style={{ backgroundColor: walletAccent.solid }}><Icon name={walletIcon} size={27} /></span>
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="truncate text-sm font-medium leading-none text-black">{wallet.walletName}</span>
+                      <span className="text-xs leading-none text-[#555653]">{wallet.category}</span>
+                    </span>
+                  </div>
+                  <p className="shrink-0 text-lg leading-none">{formatNaira(walletBalance)}</p>
+                </div>
+              ) : (
+                <div className="flex h-[189px] w-full flex-col items-center justify-center">
+                  <div className="flex w-[270px] max-w-full flex-col items-center gap-3 text-center text-black">
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-xl font-medium leading-none">No wallet yet</p>
+                      <p className="text-[15px] leading-tight">You have no wallet to display yet. Create a wallet</p>
+                    </div>
+                    <button type="button" onClick={openSetup} className="rounded-lg bg-[#33a7f5] px-2.5 py-1.5 text-sm font-medium leading-none text-white transition-colors hover:bg-[#1f97e8]">Create Wallet</button>
+                  </div>
+                </div>
+              )}
             </section>
           </div>
-
-          <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1.65fr)_minmax(260px,.72fr)]">
-            <section className="rounded-2xl border border-[#e9ecef] p-3 sm:p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-[11px] font-medium">Recent Activity &amp; Splits</h2><div className="flex gap-1"><input aria-label="Search activity" placeholder="⌕ Search" className="w-24 rounded-lg border border-[#e9ecef] px-2 py-1.5 text-[9px] sm:w-32"/><button className="rounded-lg bg-[#f4f5f6] px-2 py-1.5 text-[9px]">All Transactions</button><button className="rounded-lg px-2 py-1.5 text-[9px]">Wallets</button></div></div>
-              <div className="mt-3 overflow-hidden rounded-xl border border-[#e9ecef]"><div className="grid grid-cols-[1.5fr_1fr_.8fr_.8fr] border-b border-[#edf0f2] px-3 py-2 text-[8px] text-[#77818a]"><span>Destination / Rule</span><span>Category</span><span>Date</span><span>Amount</span></div>{setupComplete ? <div className="grid grid-cols-[1.5fr_1fr_.8fr_.8fr] px-3 py-3 text-[9px]"><span>{rule?.ruleName ?? "Salary partition"}</span><span className="text-[#66717a]">{rule?.destinationType === "wallet" ? wallet?.category : recipient?.bankName}</span><span>Today</span><span className="text-[#168ed4]">{formatNaira(ruleValue)}</span></div> : <div className="flex h-[110px] flex-col items-center justify-center text-center"><p className="text-xs font-medium">No activity yet</p><p className="mt-1 text-[9px] text-[#77818a]">Activities will be displayed here.</p></div>}</div><p className="mt-2 text-[9px] text-[#9099a1]">{setupComplete ? "Showing your saved demo preferences" : "Showing 0 of 0 activity entries"}</p></section>
-            <section className="rounded-2xl border border-[#e9ecef] p-3 sm:p-4"><div className="flex items-center justify-between"><h2 className="text-[11px] font-medium">Wallets</h2><button onClick={() => setModalOpen(true)} className="text-[#737d86]">›</button></div>{setupComplete && wallet ? <div className="mt-3 flex items-center gap-2 rounded-lg p-2" style={{ backgroundColor: `${wallet.accentColor === "Green" ? "#0ab32d" : wallet.accentColor === "Blue" ? "#31a8f4" : wallet.accentColor === "Purple" ? "#8e45df" : "#f28a27"}14` }}><span className="flex h-7 w-7 items-center justify-center rounded-md bg-white/80 text-xs">◇</span><span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-medium">{wallet.walletName}</span><span className="text-[8px] text-[#747f88]">{wallet.category}</span></span><strong className="text-[10px]">{formatNaira(walletBalance)}</strong></div> : <div className="flex min-h-[145px] flex-col items-center justify-center text-center"><p className="text-xs font-medium">No wallet yet</p><p className="mt-1 text-[9px] text-[#77818a]">Complete setup to create your savings pockets.</p><button onClick={() => setModalOpen(true)} className="mt-2 rounded-md bg-[#31a8f4] px-3 py-1.5 text-[9px] text-white hover:bg-[#1597e8]">{setupComplete ? "Create wallet" : "Complete setup"}</button></div>}</section>
-          </div>
-        </>}
-      </section>
+        </section>
+      </>}
 
       {modalOpen && !loading && <SetupChecklistModal initialSetup={setup} onClose={closeModal} onStateChange={setSetup} />}
     </main>
