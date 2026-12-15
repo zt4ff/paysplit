@@ -10,6 +10,8 @@ export const SETUP_STEP_LABELS: Record<SetupStep, string> = {
 
 export const SETUP_CATEGORIES = ["Emergency", "Savings", "Investment", "Travel", "Education", "Other"] as const;
 export const SETUP_BANKS = ["Access Bank", "First Bank", "GTBank", "UBA", "Zenith Bank"] as const;
+/** CBN bank codes, as the payment provider expects them. */
+export const BANK_CODES: Record<string, string> = { "Access Bank": "044", "First Bank": "011", GTBank: "058", UBA: "033", "Zenith Bank": "057" };
 export const SETUP_ACCENT_COLORS = ["Green", "Blue", "Purple", "Orange"] as const;
 
 export function isSetupStep(value: unknown): value is SetupStep {

@@ -1,7 +1,8 @@
 import "server-only";
 import { sql } from "@/lib/db";
-import { createWallet, listWalletMovements, type HepaidBankAccount, type HepaidWallet } from "@/lib/hepaid";
+import { createTransfer, createWallet, getTransfer, listWalletMovements, resolveBankAccount, type HepaidBankAccount, type HepaidWallet } from "@/lib/hepaid";
 import { recordTopUps } from "@/lib/pay-ins";
+import { applyTransfer, runSplits } from "@/lib/splits";
 
 export type CollectionAccount = { accountName: string; bankAccounts: HepaidBankAccount[] };
 type Row = { provider_reference: string; account_name: string; bank_accounts: HepaidBankAccount[] | string };
@@ -67,8 +68,22 @@ export async function syncPayIns(userId: string) {
   return recorded;
 }
 
-export async function syncPayInsForWallet(providerReference: string) {
-  const [row] = await sql<{ user_id: string }[]>`SELECT user_id FROM collection_accounts WHERE provider_reference = ${providerReference}`;
-  return row ? syncPayIns(row.user_id) : 0;
+const provider = { resolveBankAccount, createTransfer, getTransfer };
+
+/** Catches up on pay-ins, splits any that have not been split, and moves bank transfers along. */
+export async function syncAndSplit(userId: string, trigger: "pay_in" | "manual") {
+  const recorded = await syncPayIns(userId);
+  const outcomes = await runSplits(sql, provider, userId, trigger);
+  return { recorded, outcomes };
 }
 
+export async function syncAndSplitForWallet(providerReference: string) {
+  const [row] = await sql<{ user_id: string }[]>`SELECT user_id FROM collection_accounts WHERE provider_reference = ${providerReference}`;
+  if (row) await syncAndSplit(row.user_id, "pay_in");
+}
+
+/** A transfer webhook is only a prompt: the status is read back from HePaid before anything changes. */
+export async function refreshTransfer(reference: string) {
+  const [item] = await sql`SELECT 1 FROM split_run_items WHERE transfer_reference = ${reference}`;
+  if (item) await applyTransfer(sql, await getTransfer(reference));
+}
